@@ -47,6 +47,17 @@ struct RGB: Equatable, Hashable, Sendable {
         let c = hsb
         return RGB(h: c.h, s: s ?? c.s, v: v)
     }
+
+    /// The UI accent (icons, eyebrow, EQ bars, progress, cover glows) is calmer than the extracted `vibrant`: a vivid
+    /// cover (e.g. a pure blue) made it far too strong. Same hue, saturation 0.30-0.42, brightness 0.92 (same rule as
+    /// the TV web app).
+    static let uiSaturation: ClosedRange<Double> = 0.30...0.42
+    static let uiBrightness = 0.92
+    var uiAccent: RGB {
+        let c = hsb
+        return RGB(h: c.h, s: min(Self.uiSaturation.upperBound, max(Self.uiSaturation.lowerBound, c.s)),
+                   v: Self.uiBrightness)
+    }
 }
 
 /// Colours taken from the cover art: background tones for the moving gradient plus one bright accent.

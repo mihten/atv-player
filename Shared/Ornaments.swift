@@ -7,9 +7,15 @@ struct ArtworkImage: View {
     var cornerRadius: CGFloat = 12
     var symbol = "music.note"
     var tint: Color = Color(white: 0.3)
+    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
-        RemoteImage(url: url) { placeholder }
+        // Fills the slot the caller gives (as RemoteImage does), and asks the server for a cover of that size.
+        GeometryReader { geo in
+            RemoteImage(url: ArtSize.url(url, points: max(geo.size.width, geo.size.height), scale: displayScale)) {
+                placeholder
+            }
+        }
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
     }
 
@@ -25,6 +31,21 @@ struct ArtworkImage: View {
                     .foregroundStyle(.white.opacity(0.55))
             }
         }
+    }
+}
+
+/// Cover sizes the server makes (`/art/<id>?s=<px>`, longest side): a thumbnail asks for the smallest one that covers
+/// its slot in pixels, bigger slots take the full picture. A server without sizes ignores the query.
+enum ArtSize {
+    static let steps = [160, 320, 480, 640]
+
+    /// nil until the slot has a size (the first layout pass can be empty: no request for a wrong size).
+    static func url(_ url: URL?, points: CGFloat, scale: CGFloat) -> URL? {
+        guard let url, points > 0 else { return nil }
+        guard !url.isFileURL, let step = steps.first(where: { CGFloat($0) >= (points * scale).rounded(.up) }),
+              var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+        parts.queryItems = (parts.queryItems ?? []) + [URLQueryItem(name: "s", value: String(step))]
+        return parts.url ?? url
     }
 }
 

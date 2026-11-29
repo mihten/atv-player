@@ -38,7 +38,7 @@ struct AuroraPlayer: View {
             HStack(spacing: 100) {
                 CurrentArtwork(item: item, corner: 30)
                     .frame(width: 640, height: 640)
-                    .shadow(color: artwork.palette.vibrant.color.opacity(0.55), radius: 90)
+                    .shadow(color: artwork.palette.vibrant.uiAccent.color.opacity(0.55), radius: 90)
                     .shadow(color: .black.opacity(0.45), radius: 30, y: 24)
                     .scaleEffect(engine.isPlaying ? 1 : 0.9)
                     .id(item.id)

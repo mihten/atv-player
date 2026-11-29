@@ -457,7 +457,7 @@ struct PhoneNowPlayingView: View {
     @ViewBuilder private func hero(_ item: MediaItem, side: CGFloat) -> some View {
         if item.isVideo {
             videoSurface
-                .shadow(color: theme == .aurora ? artwork.palette.vibrant.color.opacity(0.4) : .black.opacity(0.5),
+                .shadow(color: theme == .aurora ? artwork.palette.vibrant.uiAccent.color.opacity(0.4) : .black.opacity(0.5),
                         radius: 30, y: 10)
         } else {
             switch theme {
@@ -479,7 +479,7 @@ struct PhoneNowPlayingView: View {
             default:
                 CurrentArtwork(item: item, corner: 24)
                     .frame(width: side, height: side)
-                    .shadow(color: artwork.palette.vibrant.color.opacity(0.55), radius: 50)
+                    .shadow(color: artwork.palette.vibrant.uiAccent.color.opacity(0.55), radius: 50)
                     .shadow(color: .black.opacity(0.35), radius: 16, y: 12)
                     .scaleEffect(engine.isPlaying ? 1 : 0.86)
                     .id(item.id)

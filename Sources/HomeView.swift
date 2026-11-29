@@ -393,7 +393,7 @@ struct HeroCard: View {
         } else {
             CurrentArtwork(item: item, corner: theme.corner)
                 .frame(width: side, height: side)
-                .shadow(color: theme == .aurora ? artwork.palette.vibrant.color.opacity(0.45) : .clear, radius: 40)
+                .shadow(color: theme == .aurora ? artwork.palette.vibrant.uiAccent.color.opacity(0.45) : .clear, radius: 40)
                 .scaleEffect(engine.isPlaying || theme != .aurora ? 1 : 0.94)
                 .animation(.spring(response: 0.5, dampingFraction: 0.7), value: engine.isPlaying)
                 .id(item.id)

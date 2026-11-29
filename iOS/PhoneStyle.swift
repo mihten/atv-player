@@ -173,9 +173,9 @@ struct ThemeCard: View {
                     RoundedRectangle(cornerRadius: 8).fill(LinearGradient(colors: [p.vibrant.color, p.tones[0].color],
                                                                           startPoint: .topLeading, endPoint: .bottomTrailing))
                         .frame(width: 44, height: 44)
-                        .shadow(color: p.vibrant.color.opacity(0.7), radius: 10)
+                        .shadow(color: p.vibrant.uiAccent.color.opacity(0.7), radius: 10)
                     Capsule().fill(.white.opacity(0.9)).frame(width: 40, height: 4)
-                    Capsule().fill(p.vibrant.color).frame(width: 48, height: 3)
+                    Capsule().fill(p.vibrant.uiAccent.color).frame(width: 48, height: 3)
                 }
             }
         case .noir:

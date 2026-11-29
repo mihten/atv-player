@@ -77,11 +77,10 @@ enum AppTheme: String, CaseIterable, Identifiable {
         .system(size: size, weight: .bold, design: fontDesign)
     }
 
-    /// Accent colour: Aurora and Noir take it from the cover art, Vinyl is always amber.
+    /// Accent colour: Aurora and Noir take it from the cover art (calmed, see `RGB.uiAccent`), Vinyl is always amber.
     func accent(_ palette: Palette) -> Color {
         switch self {
-        case .aurora: palette.vibrant.color
-        case .noir: palette.vibrant.saturated(0.9, brightness: 1).color
+        case .aurora, .noir: palette.vibrant.uiAccent.color
         case .vinyl: Color(red: 0.93, green: 0.66, blue: 0.29)
         case .classic: .accentColor
         }

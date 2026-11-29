@@ -76,7 +76,7 @@ struct PhoneHome: View {
                 } else {
                     CurrentArtwork(item: item, corner: theme == .noir ? 2 : 14, showsTitle: false)
                         .frame(width: item.isVideo ? 128 : 92, height: item.isVideo ? 72 : 92)
-                        .shadow(color: theme == .aurora ? artwork.palette.vibrant.color.opacity(0.5) : .clear, radius: 16)
+                        .shadow(color: theme == .aurora ? artwork.palette.vibrant.uiAccent.color.opacity(0.5) : .clear, radius: 16)
                         .grayscale(theme == .noir && !engine.isPlaying ? 1 : 0)
                 }
             }
