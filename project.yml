@@ -8,7 +8,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.19.6"
+    MARKETING_VERSION: "0.19.7"
     CURRENT_PROJECT_VERSION: "1"
 targets:
   # Apple TV app (TVVLCKit). Shared/ = engine, server connection, models, settings models.
@@ -35,8 +35,9 @@ targets:
           NSAllowsArbitraryLoads: true
           NSAllowsLocalNetworking: true
         NSLocalNetworkUsageDescription: ATV Player streams music and videos from your home media server.
-        # The server advertises itself over Bonjour (no address built into the app).
-        NSBonjourServices: [_atvmedia._tcp]
+        # The server advertises itself over Bonjour (no address built into the app); so does the soundbar
+        # (quick menu → Soundbar).
+        NSBonjourServices: [_atvmedia._tcp, _sennheiser._tcp]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: eu.mihten.atvplayer

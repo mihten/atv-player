@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// Quick menu over the player: Close menu, Volume (ATV-Server only), ♥ Love, shuffle, Queue (opens the full queue), the lyrics / subtitle track,
-/// audio output (Apple TV / ATV-Server), equalizer, loudness, boost and the version of the song. Opens on a click of
+/// audio output (Apple TV / ATV-Server), Soundbar (Apple TV sound + a soundbar found: opens the Soundbar page with its
+/// volume, AMBEO, AMBEO level and sound mode), equalizer, loudness, boost and the version of the song. Opens on a click of
 /// the centre button with Close menu focused (owner, 0.19.1; row clicks are ignored for a moment so the opening click
 /// never closes it again); ▲▼ moves between rows, Back closes it, ⏯ keeps pausing / resuming.
 /// Row kinds: toggle (click flips), ◀▶ value (◀ previous / ▶ next, stop at the ends), ◀▶ level bar (Volume, Boost),
@@ -22,10 +23,13 @@ struct QuickPanel: View {
     @AppStorage(SoundSettings.boostKey) private var boost = 0
     @AppStorage(SoundSettings.loudnessKey) private var loudness = SoundSettings.Loudness.raise.rawValue
     @AppStorage(AtvAudio.outputKey) private var soundOutput = AtvAudio.tvOutput
+    @ObservedObject private var soundbar = Soundbar.shared
     @FocusState private var focus: Row?
     @FocusState private var listFocus: Int?
-    /// The row whose inline list is open (Equalizer / Version).
+    /// The row whose inline list is open (Equalizer / Version / Sound mode).
     @State private var openList: Row?
+    /// Main rows, or the Soundbar page (opened from its row).
+    @State private var page: Page = .main
     /// Volume set here, shown until the sink's status has caught up (◀▶ can be faster than its answer).
     @State private var volumeEdit: VolumeEdit?
     /// When the panel appeared: the click that opened it must not reach the first row (see `guarded`).
@@ -35,8 +39,11 @@ struct QuickPanel: View {
     var openQueue: () -> Void = {}
 
     enum Row: String {
-        case closeMenu, volume, love, shuffle, queue, subtitles, audioOutput, equalizer, loudness, boost, version
+        case closeMenu, volume, love, shuffle, queue, subtitles, audioOutput, soundbar, equalizer, loudness, boost, version
+        case soundbarBack, soundbarVolume, soundbarAmbeo, soundbarLevel, soundbarMode
     }
+
+    enum Page { case main, soundbar }
 
     struct VolumeEdit: Equatable {
         let percent: Int
@@ -75,6 +82,8 @@ struct QuickPanel: View {
     }
     /// The Volume row exists while the sound plays through atv-audio.
     private var volumeShown: Bool { soundOutput == AtvAudio.sinkOutput && !Config.localMode }
+    /// The Soundbar row exists while the Apple TV plays its own sound (TV -> soundbar) and a soundbar was found.
+    private var soundbarShown: Bool { soundOutput == AtvAudio.tvOutput && soundbar.base != nil }
     /// (percent, muted) of the sink's output; nil while it has none.
     private var volume: (percent: Int, muted: Bool)? {
         guard let sink = connection.state?.sink, sink.isUsable, let percent = sink.output?.volume else { return nil }
@@ -85,10 +94,14 @@ struct QuickPanel: View {
     var body: some View {
         let accent = theme.accent(artwork.palette)
         VStack(alignment: .leading, spacing: 6) {
-            Text("QUICK MENU").font(theme.eyebrow(24)).tracking(5).foregroundStyle(accent)
-            playbackRows
-            soundRows
-            otherRows
+            Text(page == .soundbar ? "SOUNDBAR" : "QUICK MENU").font(theme.eyebrow(24)).tracking(5).foregroundStyle(accent)
+            if page == .soundbar {
+                soundbarRows
+            } else {
+                playbackRows
+                soundRows
+                otherRows
+            }
             Text(openList == nil ? "Click changes  ·  ◀ ▶ adjust  ·  Back closes  ·  ⏯ pauses"
                                  : "▲ ▼ picks  ·  Click confirms  ·  Back closes the list")
                 .font(theme.font(20)).opacity(0.5).padding(.top, 6)
@@ -101,9 +114,11 @@ struct QuickPanel: View {
         .onAppear {
             openedAt = Date()
             focus = .closeMenu  // the first row (a click right after opening is ignored, see `guarded`)
+            if soundOutput == AtvAudio.tvOutput { soundbar.refresh() }
         }
         .onExitCommand {
-            if openList != nil { closeList() } else { close() }  // Back closes only an open list
+            // Back closes only an open list, then the Soundbar page, then the panel.
+            if openList != nil { closeList() } else if page == .soundbar { closeSoundbar() } else { close() }
         }
         .onPlayPauseCommand { engine.togglePlay(source: "quick-panel") }
         .onChange(of: engine.current?.id) {
@@ -175,6 +190,9 @@ struct QuickPanel: View {
             log("audio output -> \(next == AtvAudio.sinkOutput ? "ATV-Server" : "Apple TV")")
             engine.soundOutputChanged()
         }
+        if soundbarShown {
+            row(.soundbar, "Soundbar", "hifispeaker", soundbar.status) { openSoundbar() }
+        }
         row(.equalizer, "Equalizer", "slider.vertical.3", SoundSettings.presetName(eqPreset), opens: true) {
             showList(.equalizer, current: SoundSettings.presetChoices.firstIndex { $0.value == eqPreset } ?? 0)
         }
@@ -225,6 +243,71 @@ struct QuickPanel: View {
                 connection.switchVersion(to: next.id, position: engine.livePosition)
             }
         }
+    }
+
+    // MARK: - Soundbar page
+
+    /// Volume (◀▶ −/+2, click = mute), AMBEO on / off, AMBEO level of the current sound mode (◀▶), Sound mode (list).
+    @ViewBuilder private var soundbarRows: some View {
+        let state = soundbar.state
+        row(.soundbarBack, "Back", "chevron.left", soundbar.status) { closeSoundbar() }
+        row(.soundbarVolume, "Volume", state?.muted == true ? "speaker.slash.fill" : "speaker.wave.2.fill",
+            state.map { $0.muted ? "Muted" : "\($0.volume)" } ?? "—",
+            bar: state.map { (Double($0.volume) / 100, $0.muted) },
+            steps: (state.map { $0.volume > 0 } ?? false, state.map { $0.volume < 100 } ?? false),
+            step: { delta in
+                guard let state else { return }
+                let next = min(100, max(0, state.volume + delta * 2))
+                guard next != state.volume else { return }
+                soundbar.setVolume(next)
+                log("soundbar volume -> \(next)")
+            }, action: {
+                guard let state else { return }
+                soundbar.setMuted(!state.muted)
+                log("soundbar mute -> \(state.muted ? "off" : "on")")
+            })
+        row(.soundbarAmbeo, "AMBEO", "cube.transparent", state.map { $0.ambeo ? "On" : "Off" } ?? "—") {
+            guard let state else { return }
+            soundbar.setAmbeo(!state.ambeo)
+            log("soundbar AMBEO -> \(state.ambeo ? "off" : "on")")
+        }
+        let levelAt = state.flatMap { current in Soundbar.levels.firstIndex { $0.value == current.level } }
+        row(.soundbarLevel, "AMBEO level", "slider.horizontal.3", state.map { Soundbar.levelName($0.level) } ?? "—",
+            steps: (levelAt.map { $0 > 0 } ?? false, levelAt.map { $0 < Soundbar.levels.count - 1 } ?? false),
+            step: { delta in
+                guard let levelAt, Soundbar.levels.indices.contains(levelAt + delta) else { return }
+                let next = Soundbar.levels[levelAt + delta].value
+                soundbar.setLevel(next)
+                log("soundbar AMBEO level -> \(next)")
+            }, action: {})
+        row(.soundbarMode, "Sound mode", "music.quarternote.3", state.map { Soundbar.modeName($0.mode) } ?? "—",
+            opens: state != nil) {
+            guard let state else { return }
+            showList(.soundbarMode, current: Soundbar.modes.firstIndex { $0.value == state.mode } ?? 0)
+        }
+        if openList == .soundbarMode, let state {
+            inlineList(.soundbarMode, Soundbar.modes.map { ($0.name, $0.value == state.mode) }) { index in
+                let value = Soundbar.modes[index].value
+                guard value != state.mode else { return }
+                soundbar.setMode(value)
+                log("soundbar sound mode -> \(value)")
+            }
+        }
+    }
+
+    private func openSoundbar() {
+        page = .soundbar
+        openedAt = Date()  // the opening click must not reach the page's first row
+        soundbar.refresh()
+        DispatchQueue.main.async { focus = .soundbarVolume }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { if page == .soundbar, focus == nil { focus = .soundbarVolume } }
+    }
+
+    private func closeSoundbar() {
+        openList = nil
+        page = .main
+        DispatchQueue.main.async { focus = .soundbar }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { if page == .main, focus == nil { focus = .soundbar } }
     }
 
     // MARK: - Pieces
