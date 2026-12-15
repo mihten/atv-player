@@ -2,7 +2,8 @@ import Foundation
 import Network
 
 /// The soundbar the Apple TV's sound goes to (TV -> HDMI ARC -> Sennheiser AMBEO Soundbar), for the quick menu's Soundbar
-/// page: volume + mute, sound mode, AMBEO on/off and the AMBEO level of the current sound mode.
+/// page: volume + mute, sound mode, AMBEO on/off and the AMBEO level of the current sound mode, Night mode (on/off + its
+/// level) and Voice enhancement.
 /// Found over Bonjour (`_sennheiser._tcp`, its TXT record carries `ip=`), so no address is built into the app; the last
 /// address found is used at once next time. Its local HTTP API needs no login:
 ///   GET /api/getData?path=<path>&roles=value               -> [ {"type": T, T: value} ]
@@ -21,6 +22,8 @@ final class Soundbar: ObservableObject {
     ]
     /// AMBEO levels (path value, shown name); the soundbar keeps one per sound mode.
     static let levels: [(value: String, name: String)] = [("light", "Light"), ("standard", "Regular"), ("boost", "Boost")]
+    /// Night mode levels (path value, shown name): one for all sound modes.
+    static let nightLevels: [(value: String, name: String)] = [("soft", "Soft"), ("normal", "Normal"), ("strong", "Strong")]
 
     struct State: Equatable {
         var volume: Int
@@ -28,6 +31,9 @@ final class Soundbar: ObservableObject {
         var mode: String
         var ambeo: Bool
         var level: String
+        var night: Bool
+        var nightLevel: String
+        var voice: Bool
     }
 
     /// http://<address> of the soundbar; nil until one is known.
@@ -45,6 +51,9 @@ final class Soundbar: ObservableObject {
         static let mode = "settings:/popcorn/audio/audioPresets/audioPreset"
         static let ambeo = "settings:/popcorn/audio/ambeoModeStatus"
         static func level(_ mode: String) -> String { "settings:/popcorn/audio/audioPresets/ambeoModeLevel_\(mode)" }
+        static let night = "settings:/popcorn/audio/nightModeStatus"
+        static let nightLevel = "settings:/popcorn/audio/nightModeLevel"
+        static let voice = "settings:/popcorn/audio/voiceEnhancement"
     }
 
     private init() {
@@ -53,11 +62,15 @@ final class Soundbar: ObservableObject {
 
     static func modeName(_ value: String) -> String { modes.first { $0.value == value }?.name ?? value.capitalized }
     static func levelName(_ value: String) -> String { levels.first { $0.value == value }?.name ?? value.capitalized }
+    static func nightLevelName(_ value: String) -> String {
+        nightLevels.first { $0.value == value }?.name ?? value.capitalized
+    }
 
-    /// "Music · AMBEO · 32" / "Music · 32" / "Music · Muted"; "—" while unknown.
+    /// "Music · AMBEO · Night · Voice · 32" (only what is on) / "Music · Muted"; "—" while unknown.
     var status: String {
         guard let state else { return "—" }
-        return [Self.modeName(state.mode), state.ambeo ? "AMBEO" : nil, state.muted ? "Muted" : "\(state.volume)"]
+        return [Self.modeName(state.mode), state.ambeo ? "AMBEO" : nil, state.night ? "Night" : nil,
+                state.voice ? "Voice" : nil, state.muted ? "Muted" : "\(state.volume)"]
             .compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -108,7 +121,11 @@ final class Soundbar: ObservableObject {
         async let muteRead = get(Path.mute)
         async let modeRead = get(Path.mode)
         async let ambeoRead = get(Path.ambeo)
+        async let nightRead = get(Path.night)
+        async let nightLevelRead = get(Path.nightLevel)
+        async let voiceRead = get(Path.voice)
         let (v, m, p, a) = await (volumeRead, muteRead, modeRead, ambeoRead)
+        let (n, nl, vo) = await (nightRead, nightLevelRead, voiceRead)
         guard let volume = v?.int, let muted = m?.bool, let mode = p?.string, let ambeo = a?.bool else {
             // Not answering (other address now?): forget the state, look for it again.
             state = nil
@@ -116,7 +133,8 @@ final class Soundbar: ObservableObject {
             return
         }
         let level = await get(Path.level(mode))?.string ?? "standard"
-        state = State(volume: volume, muted: muted, mode: mode, ambeo: ambeo, level: level)
+        state = State(volume: volume, muted: muted, mode: mode, ambeo: ambeo, level: level, night: n?.bool ?? false,
+                      nightLevel: nl?.string ?? "soft", voice: vo?.bool ?? false)
     }
 
     // MARK: - Changing (the state shows the new value at once, a failed change reads the real one back)
@@ -148,6 +166,27 @@ final class Soundbar: ObservableObject {
         next.level = value
         state = next
         write(Path.level(next.mode), ["type": "popcornAmbeoModeLevel", "popcornAmbeoModeLevel": value])
+    }
+
+    func setNight(_ on: Bool) {
+        guard var next = state else { return }
+        next.night = on
+        state = next
+        write(Path.night, ["type": "bool_", "bool_": on])
+    }
+
+    func setNightLevel(_ value: String) {
+        guard var next = state else { return }
+        next.nightLevel = value
+        state = next
+        write(Path.nightLevel, ["type": "popcornNightModeLevel", "popcornNightModeLevel": value])
+    }
+
+    func setVoice(_ on: Bool) {
+        guard var next = state else { return }
+        next.voice = on
+        state = next
+        write(Path.voice, ["type": "bool_", "bool_": on])
     }
 
     /// A new sound mode brings its own AMBEO level: read back afterwards.

@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Quick menu over the player: Close menu, Volume (ATV-Server only), ♥ Love, shuffle, Queue (opens the full queue), the lyrics / subtitle track,
 /// audio output (Apple TV / ATV-Server), Soundbar (Apple TV sound + a soundbar found: opens the Soundbar page with its
-/// volume, AMBEO, AMBEO level and sound mode), equalizer, loudness, boost and the version of the song. Opens on a click of
+/// volume, AMBEO, AMBEO level, sound mode, night mode and voice enhancement), equalizer, loudness, boost and the version of the song. Opens on a click of
 /// the centre button with Close menu focused (owner, 0.19.1; row clicks are ignored for a moment so the opening click
 /// never closes it again); ▲▼ moves between rows, Back closes it, ⏯ keeps pausing / resuming.
 /// Row kinds: toggle (click flips), ◀▶ value (◀ previous / ▶ next, stop at the ends), ◀▶ level bar (Volume, Boost),
@@ -40,7 +40,8 @@ struct QuickPanel: View {
 
     enum Row: String {
         case closeMenu, volume, love, shuffle, queue, subtitles, audioOutput, soundbar, equalizer, loudness, boost, version
-        case soundbarBack, soundbarVolume, soundbarAmbeo, soundbarLevel, soundbarMode
+        case soundbarBack, soundbarVolume, soundbarAmbeo, soundbarLevel, soundbarMode, soundbarNight, soundbarNightLevel
+        case soundbarVoice
     }
 
     enum Page { case main, soundbar }
@@ -247,7 +248,8 @@ struct QuickPanel: View {
 
     // MARK: - Soundbar page
 
-    /// Volume (◀▶ −/+2, click = mute), AMBEO on / off, AMBEO level of the current sound mode (◀▶), Sound mode (list).
+    /// Volume (◀▶ −/+1, click = mute), AMBEO on / off, AMBEO level of the current sound mode (◀▶), Sound mode (list),
+    /// Night mode on / off, Night level (◀▶), Voice enhancement on / off.
     @ViewBuilder private var soundbarRows: some View {
         let state = soundbar.state
         row(.soundbarBack, "Back", "chevron.left", soundbar.status) { closeSoundbar() }
@@ -257,7 +259,7 @@ struct QuickPanel: View {
             steps: (state.map { $0.volume > 0 } ?? false, state.map { $0.volume < 100 } ?? false),
             step: { delta in
                 guard let state else { return }
-                let next = min(100, max(0, state.volume + delta * 2))
+                let next = min(100, max(0, state.volume + delta))
                 guard next != state.volume else { return }
                 soundbar.setVolume(next)
                 log("soundbar volume -> \(next)")
@@ -292,6 +294,31 @@ struct QuickPanel: View {
                 soundbar.setMode(value)
                 log("soundbar sound mode -> \(value)")
             }
+        }
+        soundbarExtraRows
+    }
+
+    /// Night mode, its level, Voice enhancement (own builder: keeps each body small for the type checker).
+    @ViewBuilder private var soundbarExtraRows: some View {
+        let state = soundbar.state
+        row(.soundbarNight, "Night mode", "moon", state.map { $0.night ? "On" : "Off" } ?? "—") {
+            guard let state else { return }
+            soundbar.setNight(!state.night)
+            log("soundbar night mode -> \(state.night ? "off" : "on")")
+        }
+        let nightAt = state.flatMap { current in Soundbar.nightLevels.firstIndex { $0.value == current.nightLevel } }
+        row(.soundbarNightLevel, "Night level", "moon.stars", state.map { Soundbar.nightLevelName($0.nightLevel) } ?? "—",
+            steps: (nightAt.map { $0 > 0 } ?? false, nightAt.map { $0 < Soundbar.nightLevels.count - 1 } ?? false),
+            step: { delta in
+                guard let nightAt, Soundbar.nightLevels.indices.contains(nightAt + delta) else { return }
+                let next = Soundbar.nightLevels[nightAt + delta].value
+                soundbar.setNightLevel(next)
+                log("soundbar night level -> \(next)")
+            }, action: {})
+        row(.soundbarVoice, "Voice enhancement", "person.wave.2", state.map { $0.voice ? "On" : "Off" } ?? "—") {
+            guard let state else { return }
+            soundbar.setVoice(!state.voice)
+            log("soundbar voice enhancement -> \(state.voice ? "off" : "on")")
         }
     }
 
