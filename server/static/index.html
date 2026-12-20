@@ -1192,16 +1192,21 @@ function wvStep() {
 })();
 function wvSetMode(m) { wv.mode = m; localStorage.setItem("atvVideo", m); wvStep(); }
 function videoSheet() {
+  // "Prefer music videos" is the Web Player queue's own server setting (all browsers); shown only on that queue
+  let prefer = !!(st && st.prefer_videos);
   const draw = () => `<div class="st">Web Player video</div><div class="set-hint">This browser only.</div>` +
     `<div class="list">` + Object.entries(WV_MODES).map(([k, l]) => `<button class="opt" data-wv="${k}">${ic(k === "off" ? "note" : "film")}<span class="t" style="flex:1">${l}</span>${wv.mode === k ? ic("check") : ""}</button>`).join("") + `</div>` +
     sec("Picture delay") + `<div class="set-row"><div class="set-main"><div class="set-t">${wv.delay} ms</div><div class="set-s">Picture later to meet the headphones' sound</div></div>` +
     `<button class="ib" data-wvd="-20" aria-label="Earlier">−</button><button class="ib" data-wvd="20" aria-label="Later">+</button></div>` +
+    (st && st.session === "box" ? sec("Web Player queue") + `<div class="switch${prefer ? " on" : ""}" data-wvp="1"><span>Songs play as their music video</span><i></i></div>` +
+      `<div class="set-hint">For every browser. Songs without a music video stay songs.</div>` : "") +
     `<button class="opt cancel" data-wv="back">Back</button>`;
   openSheet(draw(), (e) => {
-    const b = e.target.closest("[data-wv],[data-wvd]"); if (!b) return;
+    const b = e.target.closest("[data-wv],[data-wvd],[data-wvp]"); if (!b) return;
     if (b.dataset.wv === "back") return settingsMenu();
     if (b.dataset.wv) wvSetMode(b.dataset.wv);
     if (b.dataset.wvd) { wv.delay = Math.max(0, Math.min(600, wv.delay + +b.dataset.wvd)); localStorage.setItem("atvVideoDelay", wv.delay); }
+    if (b.dataset.wvp && st && st.session === "box") { prefer = !prefer; cmd("prefer_videos", { on: prefer }); }
     $("sheetBody").innerHTML = draw();
   });
 }

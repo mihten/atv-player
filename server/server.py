@@ -63,7 +63,7 @@ DB = DATA / "library.db"
 STATE_FILE = DATA / "state.json"
 STATIC = Path(__file__).resolve().parent / "static"
 PORT = int(os.environ.get("ATV_PORT", "8080"))
-VERSION = "0.33.0"
+VERSION = "0.33.1"
 ROOT_NAMES = SETTINGS.root_names()  # display name per root key (same in-place rule)
 STARTED = time.time()
 
@@ -319,7 +319,6 @@ class Session:
         # switch_version, which the flag never changes back; dropped: video -> songs left out for it ("no doubles"),
         # put back when the flag goes off.
         self.prefer_videos = kind == "ltv"  # LTVPlayer shows pictures: on by default (a stored state wins on load)
-        self.prefer_reset = False  # a stored "prefer videos" was switched off at load (Web Player): see on_startup
         self.swapped: dict[int, int] = {}
         self.pinned: list[int] = []
         self.dropped: dict[int, list[int]] = {}
@@ -395,9 +394,7 @@ class Session:
             if k in data:
                 setattr(self, k, data[k])
         self.repeat = "all"  # states saved with "off" / "one" (before 0.30.0) play endlessly too
-        was = bool(self.prefer_videos)
-        self.prefer_videos = was and self.kind != "box"  # the Web Player cannot show videos
-        self.prefer_reset = was and not self.prefer_videos  # on_startup puts the songs back
+        self.prefer_videos = bool(self.prefer_videos)  # the Web Player too since 0.33.1 (it shows the picture now)
         self.swapped = {int(k): int(v) for k, v in (self.swapped or {}).items()}  # JSON keys are strings
         self.pinned = [int(i) for i in self.pinned or []]
         self.dropped = {int(k): [int(i) for i in v] for k, v in (self.dropped or {}).items()}
@@ -2552,7 +2549,7 @@ async def handle_cmd(s, msg):
     elif cmd == "repeat":
         pass  # always repeat all (0.30.0); apps older than that still send it
     elif cmd == "prefer_videos":
-        on = bool(msg.get("on", not s.prefer_videos)) and s.kind != "box"  # the Web Player cannot show videos
+        on = bool(msg.get("on", not s.prefer_videos))
         if on != s.prefer_videos:
             s.prefer_videos = on
             apply_prefer(s)
@@ -4584,11 +4581,6 @@ async def on_startup(app):
         s.load()
     load_playlists()
     load_mixes()
-    box = SESSIONS["box"]  # the Web Player cannot show videos: songs a stored "prefer videos" swapped go back
-    if box.prefer_reset:
-        box.prefer_reset = False
-        apply_prefer(box)
-        box.save()
     load_history()
     load_listening()
     APP_REF["app"] = app
