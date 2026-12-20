@@ -357,7 +357,8 @@ try:
         go_row("about"); ok()
         check(wait(lambda: top() == "set-about"), "About page")
         about = js("ltv.lists.top().list.entries.map(e => e.html ? e.html() : '').join(' ')")
-        check("0.8.2" in about and "server 0.33.0" in about and "Red" in about and "Blue" in about and "Yellow" in about, "About: versions + key help")
+        server_ver = re.search(r'^VERSION = "([^"]+)"', (REPO / "server" / "server.py").read_text(), re.M).group(1)
+        check("0.8.2" in about and f"server {server_ver}" in about and "Red" in about and "Blue" in about and "Yellow" in about, "About: versions + key help")
         back()
 
         # ---------------------------------------------------------------- Mixes: add / remove / rename
