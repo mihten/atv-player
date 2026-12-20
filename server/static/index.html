@@ -246,6 +246,35 @@ html[data-look="classic"] .tb.play { background: var(--acc); color: #fff; }
 #player.wv-on { grid-template-areas: "vid vid" "meta meta" "bar bar" "times times" "ctl ctl" "bnote bnote" "vol vol" "bconn bconn" "snd snd" "next next"; }
 #player.wv-on .stage { display: none; }
 #vidBtn.on { color: var(--acc); }
+/* the picture's own controls: full screen and the Watch tab (the small card keeps the card's controls) */
+.wv-wait { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 3; max-width: 86%; padding: 8px 14px; border-radius: 10px;
+  background: rgba(0,0,0,.68); color: #fff; font-size: 13px; text-align: center; }
+.wv-wait[hidden] { display: none; }
+.wv-ctl { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; padding: 34px 18px 10px; color: #fff; display: none;
+  background: linear-gradient(transparent, rgba(0,0,0,.78)); opacity: 0; transition: opacity .25s; pointer-events: none; }
+.wv-box.big .wv-ctl, .wv-box:fullscreen .wv-ctl { display: block; }
+.wv-box.ctl-on .wv-ctl { opacity: 1; pointer-events: auto; }
+.wv-box.big .wv-fs, .wv-box:fullscreen .wv-fs { display: none; }
+.wv-box:fullscreen:not(.ctl-on) { cursor: none; }
+.wv-tt { display: flex; align-items: baseline; gap: 10px; min-width: 0; font: var(--dw) 20px/1.2 var(--display); }
+.wv-tt span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wv-tt .wv-ta { font: 500 14px/1.2 var(--font); opacity: .8; flex: 1; }
+.wv-bar { position: relative; height: 18px; margin-top: 6px; cursor: pointer; }
+.wv-track { position: absolute; left: 0; right: 0; top: 7px; height: 4px; border-radius: 2px; background: rgba(255,255,255,.3); }
+#wvFill { height: 100%; width: 0; border-radius: inherit; background: var(--acc); }
+.wv-row { display: flex; align-items: center; gap: 6px; }
+.wv-row .grow { flex: 1; }
+.wv-row .tb:not(.play) { color: #fff; }
+.wv-row .tb.play { width: 52px; height: 52px; }
+.wv-time { font-size: 12.5px; font-variant-numeric: tabular-nums; opacity: .85; min-width: 3.4em; }
+.wv-time + .tb.sm { margin-left: 4px; }
+.wv-box:fullscreen .wv-tt { font-size: 28px; } .wv-box:fullscreen .wv-tt .wv-ta { font-size: 18px; }
+.wv-box:fullscreen .wv-row .tb.play { width: 64px; height: 64px; }
+/* Watch tab: the same picture, large */
+.wv-page { padding-top: 6px; }
+.wv-box.big { width: min(100%, calc((100vh - 190px) * 16 / 9)); margin: 0 auto; }
+.wv-empty { color: var(--ink2); padding: 40px 12px; text-align: center; display: grid; gap: 14px; justify-items: center; }
+.wv-empty[hidden] { display: none; }
 /* atv-audio headphones on the player card (connect / disconnect) */
 .bconn { grid-area: bconn; display: flex; align-items: center; gap: 10px; padding: 6px 0 2px; color: var(--ink2); font-size: 12.5px; }
 .bconn[hidden] { display: none; }
@@ -580,7 +609,15 @@ html[data-look="noir"] .plhead .name, html[data-look="vinyl"] .plhead .name { fo
       <div class="art"><div class="ph" id="artPh"></div><img id="art" alt=""></div>
     </div>
     <div class="wv-box" id="wvBox" hidden><img class="wv-cover" id="wvCover" alt=""><video id="wvVid" muted playsinline preload="auto" disablepictureinpicture></video>
-      <button class="tb sm wv-fs" id="wvFs" title="Full screen (double-click the picture)"></button></div>
+      <div class="wv-wait" id="wvWait" hidden></div>
+      <button class="tb sm wv-fs" id="wvFs" title="Full screen (double-click the picture)"></button>
+      <div class="wv-ctl" id="wvCtl">
+        <div class="wv-tt"><span id="wvTitle"></span><span class="wv-ta" id="wvArtist"></span></div>
+        <div class="wv-bar" id="wvBar"><div class="wv-track"><div id="wvFill"></div></div></div>
+        <div class="wv-row"><span class="wv-time" id="wvPos">0:00</span><span class="grow"></span>
+          <button class="tb" data-cmd="prev" id="wvPrev" title="Previous"></button><button class="tb play" data-cmd="toggle" id="wvPP" title="Play / pause (Space)"></button><button class="tb" data-cmd="next" id="wvNext" title="Next"></button>
+          <span class="grow"></span><span class="wv-time" id="wvDur">0:00</span><button class="tb sm" id="wvFs2" title="Full screen (F)"></button></div>
+      </div></div>
     <div class="np-meta">
       <div class="eyebrow mob-eyebrow"><span class="eq"><i></i><i></i><i></i><i></i></span><span class="npl">Now playing</span></div>
       <div class="np-tline"><div class="np-title" id="title">Nothing playing</div><button class="tb sm" id="love" title="Love" style="display:none"></button></div>
@@ -625,6 +662,7 @@ html[data-look="noir"] .plhead .name, html[data-look="vinyl"] .plhead .name { fo
     <button data-tab="videos">Videos</button>
     <button data-tab="playlists">Playlists</button>
     <button data-tab="queue">Queue</button>
+    <button data-tab="watch" id="tabWatch" hidden>Watch</button>
   </div></nav>
   <main id="main"></main>
 </div>
@@ -868,7 +906,21 @@ function versionChip(c) {
   if (c.kind === "audio") { const n = vs.filter((v) => v.kind === "video").length; return n ? `▶ ${n} video${n === 1 ? "" : "s"}` : ""; }
   return (vs.find((v) => v.id === c.id) || {}).label || "Video";
 }
-const livePos = () => st ? st.position + (st.playing ? Date.now() / 1000 + clockOffset - st.position_at : 0) : 0;
+/* A player that says "playing" but whose position does not move (the ATV-Server player without headphones keeps
+   reporting the same second) must not be run forward here: two such reports in a row = stalled, the clock holds. */
+const clk = { key: null, pos: 0, at: 0, n: 0, stalled: false };
+function clockSample(s) {
+  const key = `${s.session}|${s.current ? s.current.id : ""}|${s.playing}`;
+  if (key !== clk.key || !s.playing) { Object.assign(clk, { key, pos: s.position, at: s.position_at, n: 0, stalled: false }); return; }
+  const dt = s.position_at - clk.at;
+  if (dt < 0.7) return;   // a state about something else (volume, queue): no new clock reading
+  const adv = s.position - clk.pos;
+  clk.n = adv > -0.5 && adv < dt * 0.3 ? clk.n + 1 : 0;   // a jump back is a seek, not a stall
+  clk.stalled = clk.n >= 2;
+  clk.pos = s.position; clk.at = s.position_at;
+}
+const moving = () => !!(st && st.playing && !clk.stalled);
+const livePos = () => st ? st.position + (moving() ? Date.now() / 1000 + clockOffset - st.position_at : 0) : 0;
 
 /** Sheet: every version of the current item (song and its music videos); a click plays it in place. */
 function versionsSheet() {
@@ -1022,6 +1074,7 @@ function drawDisk(d) {
 function onState(s) {
   const prevScan = st && st.scanning;
   st = s; clockOffset = s.server_time - Date.now() / 1000;
+  clockSample(s);
   $("dot").className = "dot" + (s.players ? " ok" : "");
   // Server 0.10.0: the Apple TV and the iPhone each have their own queue; this page controls one of them.
   $("conn").textContent = s.session === "box" ? boxStatus(s)
@@ -1115,12 +1168,12 @@ function switchSession(next) {
 
 function tick() {
   if (st && st.current) {
-    const now = Date.now() / 1000 + clockOffset;
-    const pos = st.position + (st.playing ? now - st.position_at : 0);
+    const pos = livePos();
     const dur = st.duration || st.current.duration || 0;
     const frac = dur ? Math.min(1, Math.max(0, pos / dur)) : 0;
     $("pos").textContent = fmt(pos); $("dur").textContent = dur ? `-${fmt(dur - Math.min(pos, dur))}` : "0:00";
     $("fill").style.width = $("miniFill").style.width = `${frac * 100}%`; $("knob").style.left = `${frac * 100}%`;
+    if (wv.shown) { $("wvFill").style.width = `${frac * 100}%`; $("wvPos").textContent = $("pos").textContent; $("wvDur").textContent = $("dur").textContent; }
   } else { $("pos").textContent = $("dur").textContent = "0:00"; $("fill").style.width = $("miniFill").style.width = "0"; $("knob").style.left = "0"; }
   requestAnimationFrame(tick);
 }
@@ -1138,54 +1191,118 @@ const wv = {
 const wvEl = () => $("wvVid");
 /** Should the picture be up for this state? */
 const wvWanted = (s = st) => wv.mode === "picture" && s && s.session === "box" && s.current && s.current.kind === "video" && !wv.failed.has(s.current.id);
+const wvBig = () => tab === "watch" && !!(st && st.session === "box");
+/** One <video> for both places: the player card, or the Watch tab (moved, never copied: one download, one decoder). */
+function wvHome() {
+  const box = $("wvBox"), slot = wvBig() ? $("wvSlot") : null;
+  if (slot) { if (box.parentNode !== slot) slot.prepend(box); }
+  else if (box.parentNode !== $("player")) $("player").insertBefore(box, $("player").querySelector(":scope > .np-meta"));
+  box.classList.toggle("big", !!slot);
+  $("player").classList.toggle("wv-on", wv.shown && !slot);
+}
 function wvShow(on) {
-  if (on === wv.shown) return;
-  wv.shown = on;
-  $("wvBox").hidden = !on;
-  $("player").classList.toggle("wv-on", on);
+  if (on !== wv.shown) { wv.shown = on; $("wvBox").hidden = !on; }
+  wvHome();
 }
 function wvDrop() {
   const v = wvEl();
   if (wv.id !== null) { v.pause(); v.removeAttribute("src"); v.load(); wv.id = null; }
   $("wvBox").classList.remove("in");
+  if (document.fullscreenElement === $("wvBox")) document.exitFullscreen().catch(() => {});
   wvShow(false);
+}
+/** The Watch tab around the picture: what plays, or why nothing shows. */
+function wvPage() {
+  const e = $("wvEmpty"); if (!e) return;
+  const c = st && st.current;
+  let msg = "", btn = "";
+  if (wvWanted()) msg = "";
+  else if (!c) msg = "Nothing is playing.";
+  else if (wv.mode !== "picture") { msg = "The picture is off in this browser."; btn = `<button class="pill primary" id="wvOnBtn">${ic("film")} Turn the picture on</button>`; }
+  else if (c.kind !== "video") msg = st.prefer_videos ? "This song has no music video." : "A song is playing. Settings → Web Player video → \"Songs play as their music video\" shows songs as their video here.";
+  else if (wv.failed.has(c.id)) msg = "This video cannot play in this browser.";
+  const key = msg + btn;
+  if (e.dataset.key !== key) { e.dataset.key = key; e.innerHTML = msg ? `<div>${esc(msg)}</div>${btn}` : ""; const b = $("wvOnBtn"); if (b) b.onclick = () => wvSetMode("picture"); }
+  e.hidden = !msg;
+}
+let wvCtlTimer = 0;
+/** Overlay controls: shown on a mouse move / touch, hidden 2.5 s later while playing; always shown while paused. */
+function wvPoke() {
+  const box = $("wvBox");
+  box.classList.add("ctl-on");
+  clearTimeout(wvCtlTimer);
+  wvCtlTimer = setTimeout(() => { if (moving()) box.classList.remove("ctl-on"); }, 2500);
 }
 /** Runs 4 times a second and on every state: picture on/off, item, play/pause, drift. */
 function wvStep() {
-  $("vidBtn").style.display = st && st.session === "box" ? "" : "none";
+  const isBox = !!(st && st.session === "box");
+  $("vidBtn").style.display = isBox ? "" : "none";
   $("vidBtn").classList.toggle("on", wv.mode === "picture");
+  if ($("tabWatch").hidden === isBox) $("tabWatch").hidden = !isBox;
+  if (tab === "watch" && st && !isBox) { tab = "search"; selectTab(); }
+  wvPage();
   if (!wvWanted()) return wvDrop();
-  const v = wvEl(), c = st.current;
+  const v = wvEl(), c = st.current, box = $("wvBox");
   wvShow(true);
   if (wv.id !== c.id) {
     wv.id = c.id;
-    $("wvBox").classList.remove("in");
+    box.classList.remove("in");
     $("wvCover").src = c.art ? artUrl(c.id) : "";
+    $("wvTitle").textContent = c.title || ""; $("wvArtist").textContent = c.artist || "";
     v.src = `/media/${c.id}`;
     wv.lastSeek = 0;
     return;
   }
+  setIcon($("wvPP"), st.playing ? "pause" : "play");
+  if (!moving()) box.classList.add("ctl-on");
+  // the server's player says playing but does not move: no sound output (headphones off) or it is still starting
+  const stuck = st.playing && clk.stalled;
+  const noOut = st.sink && st.sink.output && st.sink.output.ready === false;
+  const wait = stuck ? (noOut ? "Headphones not connected: the picture waits for the sound" : "Waiting for the ATV-Server player…") : "";
+  if ($("wvWait").textContent !== wait) $("wvWait").textContent = wait;
+  $("wvWait").hidden = !wait;
   if (document.hidden || v.readyState < 1) return;   // nobody looks / no metadata yet: the next step catches up
-  const target = Math.max(0, livePos() - wv.delay / 1000);
+  const run = moving();
+  const target = Math.max(0, livePos() - (run ? wv.delay / 1000 : 0));
   const drift = v.currentTime - target, now = Date.now();
-  if (Math.abs(drift) > 1 || (!st.playing && Math.abs(drift) > .25)) {
-    if (now - wv.lastSeek > 2000 || !st.playing) { wv.lastSeek = now; v.playbackRate = 1; v.currentTime = target + (st.playing ? .15 : 0); }
-  } else if (st.playing) {
+  if (Math.abs(drift) > 1 || (!run && Math.abs(drift) > .25)) {
+    if (now - wv.lastSeek > 2000 || !run) { wv.lastSeek = now; v.playbackRate = 1; v.currentTime = target + (run ? .15 : 0); }
+  } else if (run) {
     v.playbackRate = Math.abs(drift) < .04 ? 1 : Math.max(.9, Math.min(1.1, 1 - drift / 2));
   }
-  if (st.playing && v.paused) v.play().catch(() => {});
-  else if (!st.playing && !v.paused) v.pause();
+  if (run && v.paused) v.play().catch(() => {});
+  else if (!run && !v.paused) v.pause();
 }
+const wvFull = () => document.fullscreenElement === $("wvBox");
+const wvToggleFull = () => wvFull() ? document.exitFullscreen().catch(() => {}) : $("wvBox").requestFullscreen().catch(() => {});
 (() => {
-  const v = wvEl();
-  v.onplaying = v.onseeked = () => { if (v.videoWidth) $("wvBox").classList.add("in"); };
-  v.onloadeddata = () => { if (!st || !st.playing) $("wvBox").classList.add("in"); };
+  const v = wvEl(), box = $("wvBox");
+  v.onplaying = v.onseeked = () => { if (v.videoWidth) box.classList.add("in"); };
+  v.onloadeddata = () => { if (!st || !st.playing) box.classList.add("in"); };
   v.onerror = () => {   // this browser cannot play the file: the cover again for this item, said once
     if (wv.id === null || !v.getAttribute("src")) return;
     wv.failed.add(wv.id); toast("This video cannot play in this browser"); wvDrop();
   };
-  $("wvFs").onclick = () => document.fullscreenElement ? document.exitFullscreen() : $("wvBox").requestFullscreen().catch(() => {});
-  $("wvBox").ondblclick = () => $("wvFs").onclick();
+  $("wvFs").onclick = $("wvFs2").onclick = (e) => { e.stopPropagation(); wvToggleFull(); };
+  box.ondblclick = (e) => { if (!e.target.closest("button, .wv-bar")) wvToggleFull(); };
+  box.onmousemove = box.ontouchstart = box.onclick = wvPoke;
+  $("wvBar").onclick = (e) => {
+    e.stopPropagation(); if (!st || !st.current) return;
+    const r = $("wvBar").getBoundingClientRect(), dur = st.duration || st.current.duration || 0;
+    cmd("seek", { position: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * dur });
+  };
+  document.addEventListener("fullscreenchange", () => { setIcon($("wvFs2"), "expand"); if (wvFull()) wvPoke(); });
+  // keys while the picture is large (Watch tab or full screen): Space / K play-pause, arrows ±10 s, F full screen
+  document.addEventListener("keydown", (e) => {
+    if (!wv.shown || !(wvFull() || wvBig()) || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.target.closest && e.target.closest("input, textarea, select") || $("sheet").classList.contains("show")) return;
+    const k = e.key.toLowerCase();
+    if (k === " " || k === "k") cmd("toggle");
+    else if (k === "arrowleft" || k === "arrowright") cmd("seek", { position: Math.max(0, livePos() + (k === "arrowleft" ? -10 : 10)) });
+    else if (k === "f") wvToggleFull();
+    else return;
+    e.preventDefault(); wvPoke();
+  });
   $("vidBtn").onclick = () => wvSetMode(wv.mode === "picture" ? "off" : "picture");
   document.addEventListener("visibilitychange", () => { if (document.hidden) { if (!v.paused) v.pause(); } else wvStep(); });
   setInterval(() => { if (st) wvStep(); }, 250);
@@ -1250,7 +1367,13 @@ function filterPlaylistRows() {
 
 function render() {
   const main = $("main");
+  wvHome();   // the picture leaves the Watch tab before main is redrawn (a redraw would delete it)
   drawSelbar();
+  if (tab === "watch") {
+    if (!$("wvSlot")) main.innerHTML = `<div class="wv-page"><div id="wvSlot"></div><div class="wv-empty" id="wvEmpty" hidden></div></div>`;
+    wvHome(); wvPage();
+    return;
+  }
   if (tab === "search") {
     const q = query.trim().toLowerCase();
     let items = q || scope ? searchItems(q) : [];
@@ -2369,7 +2492,7 @@ $("shot").onclick = async () => {
 
 // static icons
 $("prevBtn").innerHTML = ic("prev"); $("nextBtn").innerHTML = ic("next"); $("pp").innerHTML = ic("play"); $("miniPP").innerHTML = ic("play"); $("miniNext").innerHTML = ic("next");
-$("shuf").innerHTML = ic("shuffle"); $("shot").innerHTML = ic("camera"); $("vidBtn").innerHTML = ic("film"); $("wvFs").innerHTML = ic("expand"); $("stopBtn").innerHTML = ic("stop"); $("lookBtn").innerHTML = ic("look"); $("rescan").innerHTML = rescanLabel(false);
+$("shuf").innerHTML = ic("shuffle"); $("shot").innerHTML = ic("camera"); $("vidBtn").innerHTML = ic("film"); $("wvFs").innerHTML = ic("expand"); $("wvFs2").innerHTML = ic("expand"); $("wvPrev").innerHTML = ic("prev"); $("wvNext").innerHTML = ic("next"); setIcon($("wvPP"), "play"); $("stopBtn").innerHTML = ic("stop"); $("lookBtn").innerHTML = ic("look"); $("rescan").innerHTML = rescanLabel(false);
 document.querySelectorAll(".shufI").forEach((e) => { e.outerHTML = ic("shuffle"); }); document.querySelector(".filmI").outerHTML = ic("film");
 $("mixT1").oncontextmenu = $("mixT2").oncontextmenu = (e) => { e.preventDefault(); mixesSheet(); };
 $("artPh").innerHTML = ic("note");
