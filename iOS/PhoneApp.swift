@@ -77,6 +77,7 @@ struct PhoneApp: App {
                 switch phase {
                 case .background: engine.appDidEnterBackground()
                 case .active:
+                    StreamRelay.shared.verify("app active")  // the socket may be gone after a long suspension
                     engine.appDidBecomeActive()
                     if locator.url != nil { connection.resume() }
                     locator.checkReachable()

@@ -595,8 +595,21 @@ final class PlayerEngine: NSObject, ObservableObject {
         if !retriedStart || Config.isRemote {  // internet address: keep trying, never skip
             retriedStart = true
             log("start failed '\(item.title)': \(reason); player \(playerTag) -> rebuilding VLC and retrying")
-            rebuildPlayer("start failed")
-            load(item, position: position, autoplay: true, present: false, retry: true)
+            #if os(iOS)
+            if StreamRelay.shared.inUse {
+                // A dead relay port fails every start at once: check it (new listener if needed) before the retry.
+                let generation = loadGeneration
+                StreamRelay.shared.verify("start failed") { [weak self] _ in
+                    Task { @MainActor in
+                        guard let self, generation == self.loadGeneration, self.current?.id == item.id,
+                              self.wantPlaying else { return }
+                        self.retryStart(item)
+                    }
+                }
+                return
+            }
+            #endif
+            retryStart(item)
         } else {
             log("start failed again '\(item.title)': \(reason); player \(playerTag) -> skipping")
             wantPlaying = false
@@ -604,6 +617,11 @@ final class PlayerEngine: NSObject, ObservableObject {
             updateNowPlaying()
             connection?.send(["type": "error", "item": item.id, "message": "VLC could not start the file: \(reason)"])
         }
+    }
+
+    private func retryStart(_ item: MediaItem) {
+        rebuildPlayer("start failed")
+        load(item, position: position, autoplay: true, present: false, retry: true)
     }
 
     func control(_ action: String, position target: Double?) {
