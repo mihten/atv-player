@@ -597,6 +597,36 @@ class SinkTest(unittest.IsolatedAsyncioTestCase):
         await sink.handle({"type": "load", "item": {"id": 9, "kind": "audio"}, "position": 0})
         self.assertEqual(len(sink.mpv.sets("af")), 2)              # unchanged: not set again
 
+    async def test_live_sound_survives_a_seek(self):
+        # mpv builds the filters again from 'af' at every seek: a live change must be in it before the seek
+        for how in ("remote", "sync"):
+            with self.subTest(how):
+                sink, clock, _ = make_sink(lip=0)
+                item = await start_item(sink, clock)
+                s1 = {"type": "sound", "processed": True, "gain": -1.0, "freqs": FREQS, "bands": [0] * 10}
+                await sink.handle(s1)
+                t0 = clock.t
+                await play(sink, clock, item["id"], 0.0)
+                await run_for(sink, clock, 1.0, t0, item["id"], 0.0)
+                s2 = dict(s1, gain=6.5)
+                await sink.handle(s2)
+                self.assertEqual(sink.mpv.sets("af")[-1], A.sound_chain(s1))  # live, no rebuild
+                before = len(sink.mpv.seeks())
+                if how == "remote":
+                    await sink.handle({"type": "control", "action": "seek", "position": 60.0})
+                else:
+                    sink.mpv.set_pos(sink.mpv.pos - 0.5)
+                    await run_for(sink, clock, 0.3, t0, item["id"], 0.0)
+                self.assertEqual(len(sink.mpv.seeks()), before + 1)
+                self.assertEqual(sink.mpv.sets("af")[-1], A.sound_chain(s2))
+                calls = sink.mpv.calls
+                i_af = max(i for i, c in enumerate(calls) if c[:2] == ("set", "af"))
+                i_seek = max(i for i, c in enumerate(calls) if c[0] == "seek")
+                self.assertLess(i_af, i_seek)
+                n = len(sink.mpv.sets("af"))
+                await sink.handle({"type": "control", "action": "seek", "position": 90.0})
+                self.assertEqual(len(sink.mpv.sets("af")), n)  # unchanged: not set again
+
     async def test_volume_mpv_output(self):
         # ALSA device output (no pactl): mpv's own volume, reported in the status
         sink, clock, sent = make_sink()

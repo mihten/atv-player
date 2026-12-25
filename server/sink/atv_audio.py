@@ -964,7 +964,7 @@ class Sink:
                 pos += self.paused_lead
                 self.req_pos = pos
             with contextlib.suppress(MpvError):
-                await mpv.command("seek", pos, "absolute+exact")
+                await self._seek(mpv, pos)
             await self._reset_sync()
 
     def on_pong(self, msg):
@@ -1145,9 +1145,10 @@ class Sink:
                 await self._set_af(mpv, sound_chain(self.sound))
                 self.applied_sound = self.sound
 
-    async def _af_for_next_file(self, mpv):
-        """Before a loadfile: a new file builds its filters from the 'af' property, which af-command does not
-        update. Paused here, so setting it is inaudible."""
+    async def _af_current(self, mpv):
+        """Before a loadfile or a seek: mpv builds the filters again from the 'af' property, which af-command does
+        not update (the gain fell back to the one the file was opened with). Both cut the sound anyway, so setting
+        it here adds no gap of its own."""
         if self.sound is None:
             return
         chain = sound_chain(self.sound)
@@ -1155,6 +1156,10 @@ class Sink:
             with contextlib.suppress(MpvError):
                 await self._set_af(mpv, chain)
                 self.applied_sound = self.sound
+
+    async def _seek(self, mpv, pos):
+        await self._af_current(mpv)
+        await mpv.command("seek", pos, "absolute+exact")
 
     # -- playback
     def target(self, snow):
@@ -1238,7 +1243,7 @@ class Sink:
         gen = self.load_gen
         self.expect_entry = PENDING
         await self._pause()
-        await self._af_for_next_file(mpv)
+        await self._af_current(mpv)
         try:
             self.req_pos = max(0.0, position + self.paused_lead)
             await mpv.set_property("start", f"{self.req_pos:.3f}")
@@ -1269,7 +1274,7 @@ class Sink:
         mpv.props["eof-reached"] = False
         self.seek_wait = self.mono()
         try:
-            await mpv.command("seek", self.req_pos, "absolute+exact")
+            await self._seek(mpv, self.req_pos)
         except MpvError as e:
             self.seek_wait = None
             self.log(f"reopen {it['id']} seek failed: {e}")
@@ -1346,7 +1351,7 @@ class Sink:
             return  # box mode: mpv is the clock
         act = self.ctl.step(now, target, await self.position(mpv))
         if act and act[0] == "seek":
-            await mpv.command("seek", act[1], "absolute+exact")
+            await self._seek(mpv, act[1])
             await self._reset_sync(controller=False)  # step() reset itself and learns from this seek
             self._log_seek(self.ctl.last_error)
         elif act and act[0] == "speed":
@@ -1365,7 +1370,7 @@ class Sink:
             if not self.ctl.lead:
                 self.ctl.lead = self.paused_lead  # first guess for seeks while playing
         if pos is None or abs(target - pos) > START_SEEK_ABOVE:
-            await mpv.command("seek", target + self.paused_lead, "absolute+exact")
+            await self._seek(mpv, target + self.paused_lead)
         self.req_pos = None
         await mpv.set_property("pause", False)
         mpv.props["pause"] = False
