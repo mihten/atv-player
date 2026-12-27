@@ -331,11 +331,18 @@ def dynamic_range(video):
     return {"smpte2084": "pq", "arib-std-b67": "hlg"}.get(trc, "sdr")
 
 
-def video_lead(video, fmt):
-    """Seconds the picture starts after the start of the file (LTVPlayer: the LG TV counts time from the first picture)."""
+def video_lead(path, video, fmt):
+    """Seconds the picture starts after the start of the file (LTVPlayer: the LG TV counts time from the first picture).
+    From the first packets: the stream's own start_time says 0 for some files whose first picture comes after 6 s."""
+    if not video:
+        return 0.0
+    out = subprocess.run(
+        [*LOW_PRIORITY, "ffprobe", "-v", "error", "-select_streams", str(video["index"]), "-read_intervals", "%+#8",
+         "-show_entries", "packet=pts_time", "-of", "csv=p=0", path], capture_output=True, text=True, timeout=120)
+    times = [float(m) for m in re.findall(r"^(-?[0-9.]+)", out.stdout, re.M)]
     try:
-        return round(max(0.0, float((video or {})["start_time"]) - float(fmt["start_time"])), 3)
-    except (KeyError, TypeError, ValueError):
+        return round(max(0.0, min(times) - float(fmt.get("start_time") or 0)), 3)
+    except ValueError:
         return 0.0
 
 
@@ -379,7 +386,7 @@ def probe_video(path):
         "fps": round(frame_rate((video or {}).get("avg_frame_rate"))
                      or frame_rate((video or {}).get("r_frame_rate")), 3),
         "dyn": dynamic_range(video),
-        "vlead": video_lead(video, fmt),
+        "vlead": video_lead(path, video, fmt),
         "width": (video or {}).get("width"),
         "height": (video or {}).get("height"),
         "channels": (audio_def or {}).get("channels"),
