@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS items (
   bitrate INTEGER,
   srate INTEGER,
   bdepth INTEGER,
+  vlead REAL,
   width INTEGER,
   height INTEGER,
   size INTEGER NOT NULL,
@@ -81,7 +82,7 @@ CREATE TABLE IF NOT EXISTS audio_probe (item_id INTEGER PRIMARY KEY, mtime REAL 
 
 COLUMNS = (
     "root", "relpath", "folder", "kind", "title", "artist", "album", "albumartist", "track", "disc",
-    "year", "duration", "codec", "acodec", "fps", "dyn", "lossless", "channels", "bitrate", "srate", "bdepth", "width", "height", "size",
+    "year", "duration", "codec", "acodec", "fps", "dyn", "lossless", "channels", "bitrate", "srate", "bdepth", "vlead", "width", "height", "size",
     "mtime", "has_art", "audio_track", "audio_ord", "sub_track", "sub_ord", "subs", "added",
 )
 
@@ -114,6 +115,10 @@ def connect(db_path):
     if "srate" not in cols:  # added 2026-11-14 (badges: sample rate + bit depth). NULL = re-read once; 0 = unknown
         con.execute("ALTER TABLE items ADD COLUMN srate INTEGER")
         con.execute("ALTER TABLE items ADD COLUMN bdepth INTEGER")
+        con.commit()
+    if "vlead" not in cols:  # added 2026-12-27 (picture starts after the sound). Songs: 0; videos: NULL = re-probed once
+        con.execute("ALTER TABLE items ADD COLUMN vlead REAL")
+        con.execute("UPDATE items SET vlead = 0 WHERE kind = 'audio'")
         con.commit()
     return con
 
@@ -326,6 +331,21 @@ def dynamic_range(video):
     return {"smpte2084": "pq", "arib-std-b67": "hlg"}.get(trc, "sdr")
 
 
+def video_lead(path, video, fmt):
+    """Seconds the picture starts after the start of the file (LTVPlayer: the LG TV counts time from the first picture).
+    From the first packets: the stream's own start_time says 0 for some files whose first picture comes after 6 s."""
+    if not video:
+        return 0.0
+    out = subprocess.run(
+        [*LOW_PRIORITY, "ffprobe", "-v", "error", "-select_streams", str(video["index"]), "-read_intervals", "%+#8",
+         "-show_entries", "packet=pts_time", "-of", "csv=p=0", path], capture_output=True, text=True, timeout=120)
+    times = [float(m) for m in re.findall(r"^(-?[0-9.]+)", out.stdout, re.M)]
+    try:
+        return round(max(0.0, min(times) - float(fmt.get("start_time") or 0)), 3)
+    except ValueError:
+        return 0.0
+
+
 def probe_video(path):
     out = subprocess.run(
         [*LOW_PRIORITY, "ffprobe", "-v", "error", "-print_format", "json", "-show_format", "-show_streams", path],
@@ -366,6 +386,7 @@ def probe_video(path):
         "fps": round(frame_rate((video or {}).get("avg_frame_rate"))
                      or frame_rate((video or {}).get("r_frame_rate")), 3),
         "dyn": dynamic_range(video),
+        "vlead": video_lead(path, video, fmt),
         "width": (video or {}).get("width"),
         "height": (video or {}).get("height"),
         "channels": (audio_def or {}).get("channels"),
@@ -395,7 +416,7 @@ def build_record(root, base, full, st, kind):
     rec.update(root=root, relpath=rel, folder=os.path.dirname(rel), kind=kind,
                size=st.st_size, mtime=st.st_mtime, lossless=0, has_art=0, added=time.time())
     if kind == "audio":
-        rec.update(fps=0, dyn="")  # no frame rate: never re-probed for it
+        rec.update(fps=0, dyn="", vlead=0)  # no frame rate: never re-probed for it
         info = read_audio(full) or {}
         rec.update({k: v for k, v in info.items() if v is not None})
         art = embedded_art(full) is not None or folder_art(os.path.dirname(full)) is not None
@@ -498,7 +519,7 @@ def scan(db_path, roots, force=False, skip=None):
     started = time.time()
     con = connect(db_path)
     existing = {(r["root"], r["relpath"]): r for r in con.execute(
-        "SELECT id, root, relpath, folder, kind, size, mtime, duration, subs, acodec, fps, dyn, srate FROM items")}
+        "SELECT id, root, relpath, folder, kind, size, mtime, duration, subs, acodec, fps, dyn, vlead, srate FROM items")}
     seen, added, updated, failed = set(), 0, 0, 0
     new_keys = []
     found = {root: 0 for root in roots}
@@ -542,9 +563,10 @@ def scan(db_path, roots, force=False, skip=None):
                     continue
                 old = existing.get(key)
                 unchanged = old is not None and old["size"] == st.st_size and abs(old["mtime"] - st.st_mtime) < 1
-                # one-time re-probe of unchanged files scanned before "subs" / "acodec" / "fps" (videos) / "srate" (all) existed
+                # one-time re-probe of unchanged files scanned before "subs" / "acodec" / "fps" / "vlead" (videos) / "srate" (all) existed
                 backfill = unchanged and (old["srate"] is None or kind == "video" and (
-                    old["subs"] is None or old["acodec"] is None or old["fps"] is None or old["dyn"] is None))
+                    old["subs"] is None or old["acodec"] is None or old["fps"] is None or old["dyn"] is None
+                    or old["vlead"] is None))
                 if not force and unchanged and not backfill:
                     continue
                 try:

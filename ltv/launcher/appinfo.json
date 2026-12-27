@@ -1,0 +1,16 @@
+{
+  "id": "com.mihten.ltvplayer",
+  "version": "0.1.1",
+  "vendor": "ATV Player",
+  "type": "web",
+  "main": "index.html",
+  "title": "LTVPlayer",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "resolution": "1920x1080",
+  "bgColor": "#0b0716",
+  "iconColor": "#1b143e",
+  "disableBackHistoryAPI": true,
+  "supportTouchMode": "none",
+  "requiredPermissions": ["internet"]
+}

@@ -14,3 +14,7 @@ __pycache__/
 local.env
 .env
 server/site/
+
+# LTVPlayer launcher: build-ipk.sh writes the server address into the package
+ltv/launcher/config.js
+*.ipk

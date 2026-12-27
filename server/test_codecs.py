@@ -43,6 +43,9 @@ def make_library(lib):
        "-c:a:1", "flac", "-disposition:a:0", "0", "-disposition:a:1", "default", str(lib / "A - Two Tracks.mkv"))
     ff(*src, *tone, "-c:v", "libx264", "-c:a", "aac", str(lib / "A - Plain.mkv"))
     ff(*src, "-c:v", "libx264", str(lib / "A - Silent.mkv"))
+    # the picture starts 1.5 s after the sound
+    ff(*tone, "-itsoffset", "1.5", *src, "-map", "1:v", "-map", "0:a", "-c:v", "libx264", "-bf", "0", "-c:a", "aac",
+       str(lib / "A - Late.mkv"))
     # HDR10-tagged 23.976 fps and HLG-tagged 50 fps (only the stream's colour tags matter to the probe)
     ff("-f", "lavfi", "-i", "testsrc=size=160x90:rate=24000/1001:duration=2", "-c:v", "libx264",
        # setparams tags the frames: ffmpeg 7.1 drops a plain output -color_trc for libx264 (stream read back as SDR)
@@ -94,7 +97,7 @@ def scanner_checks(tmp):
     con.close()
     stats = scanner.scan(str(db), {"music": str(lib)})
     by = rows(db)
-    check(stats["updated"] == 5 and stats["added"] == 0, f"backfill: the 5 videos re-probed once ({stats})")
+    check(stats["updated"] == 6 and stats["added"] == 0, f"backfill: the 6 videos re-probed once ({stats})")
     check(by["Two Tracks"]["acodec"] == "flac" and by["Plain"]["acodec"] == "aac" and by["Silent"]["acodec"] == "",
           "backfill: video acodec filled")
     check(by["Song"]["acodec"] == "flac" and by["Tune"]["acodec"] == by["Tune"]["codec"],
@@ -108,13 +111,16 @@ def scanner_checks(tmp):
     con = sqlite3.connect(db)
     con.execute("ALTER TABLE items DROP COLUMN fps")
     con.execute("ALTER TABLE items DROP COLUMN dyn")
+    con.execute("ALTER TABLE items DROP COLUMN vlead")
     con.commit()
     con.close()
     stats = scanner.scan(str(db), {"music": str(lib)})
     by = rows(db)
-    check(stats["updated"] == 5 and stats["added"] == 0, f"fps backfill: the 5 videos re-probed once ({stats})")
+    check(stats["updated"] == 6 and stats["added"] == 0, f"fps backfill: the 6 videos re-probed once ({stats})")
     check(by["HDR"]["fps"] == 23.976 and by["HDR"]["dyn"] == "pq" and by["Silent"]["fps"] == 25,
           "fps backfill: video fps + dyn filled")
+    check(abs(by["Late"]["vlead"] - 1.5) < 0.05 and by["Plain"]["vlead"] < 0.05 and by["Song"]["vlead"] == 0,
+          f"vlead backfill: the late picture's 1.5 s ({by['Late']['vlead']}), else 0")
     check(by["Song"]["fps"] == 0 and by["Song"]["dyn"] == "", "fps backfill: songs 0 / '' from the migration")
     check(all(r["lufs"] == -14.0 and r["lyr"] == 0 for r in by.values()), "fps backfill: loudness + lyrics kept")
     stats = scanner.scan(str(db), {"music": str(lib)})
@@ -137,13 +143,13 @@ async def server_checks(tmp, lib):
                 try:
                     async with http.get(f"{BASE}/api/library?all=1") as r:
                         body = await r.json()
-                        if r.status == 200 and len(body["items"]) >= 8:
+                        if r.status == 200 and len(body["items"]) >= 9:
                             items = body["items"]
                             break
                 except (aiohttp.ClientError, ValueError, KeyError):
                     pass
                 await asyncio.sleep(0.5)
-            check(items is not None, "throwaway server up with 8 items")
+            check(items is not None, "throwaway server up with 9 items")
             if items is None:
                 return
             by = {it["title"]: it for it in items}
@@ -153,6 +159,7 @@ async def server_checks(tmp, lib):
             check(by["Song"]["acodec"] == "flac", "API: song acodec sent")
             check(by["HDR"]["fps"] == 23.976 and by["HDR"]["dyn"] == "pq", "API: video fps + dyn sent")
             check(by["Song"]["fps"] is None and by["Song"]["dyn"] is None, "API: song fps / dyn null")
+            check(abs((by["Late"].get("vlead") or 0) - 1.5) < 0.05, "API: vlead sent")
             async with http.get(f"{BASE}/api/item/{by['HLG']['id']}") as r:
                 one = await r.json()
             check(one.get("fps") == 50 and one.get("dyn") == "hlg", "API: /api/item has fps + dyn")

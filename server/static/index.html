@@ -232,6 +232,49 @@ html[data-look="classic"] .tb.play { background: var(--acc); color: #fff; }
 .tog::after { content: ""; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .2s; }
 .tog.on { background: var(--acc); }
 .tog.on::after { transform: translateX(18px); }
+/* Web Player video: the music video's picture over the player card (muted, in step with the server's player) */
+.wv-box { grid-area: vid; position: relative; aspect-ratio: 16 / 9; border-radius: var(--r-art); overflow: hidden; background: #000; margin-bottom: 14px;
+  box-shadow: 0 12px 34px rgba(0,0,0,.45); }
+.wv-box[hidden] { display: none; }
+.wv-box video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; opacity: 0; transition: opacity .3s; }
+.wv-box.in video { opacity: 1; }
+.wv-box .wv-cover { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; transition: opacity .3s; }
+.wv-box.in .wv-cover { opacity: 0; }
+.wv-box .wv-fs { position: absolute; right: 8px; bottom: 8px; z-index: 2; padding: 6px; border-radius: 10px; background: rgba(0,0,0,.45); color: #fff; opacity: 0; transition: opacity .2s; }
+.wv-box:hover .wv-fs, .wv-box:focus-within .wv-fs { opacity: 1; }
+.wv-box:fullscreen { border-radius: 0; margin: 0; }
+#player.wv-on { grid-template-areas: "vid vid" "meta meta" "bar bar" "times times" "ctl ctl" "bnote bnote" "vol vol" "bconn bconn" "snd snd" "next next"; }
+#player.wv-on .stage { display: none; }
+#vidBtn.on { color: var(--acc); }
+/* the picture's own controls: full screen and the Watch tab (the small card keeps the card's controls) */
+.wv-wait { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 3; max-width: 86%; padding: 8px 14px; border-radius: 10px;
+  background: rgba(0,0,0,.68); color: #fff; font-size: 13px; text-align: center; }
+.wv-wait[hidden] { display: none; }
+.wv-ctl { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; padding: 34px 18px 10px; color: #fff; display: none;
+  background: linear-gradient(transparent, rgba(0,0,0,.78)); opacity: 0; transition: opacity .25s; pointer-events: none; }
+.wv-box.big .wv-ctl, .wv-box:fullscreen .wv-ctl { display: block; }
+.wv-box.ctl-on .wv-ctl { opacity: 1; pointer-events: auto; }
+.wv-box.big .wv-fs, .wv-box:fullscreen .wv-fs { display: none; }
+.wv-box:fullscreen:not(.ctl-on) { cursor: none; }
+.wv-tt { display: flex; align-items: baseline; gap: 10px; min-width: 0; font: var(--dw) 20px/1.2 var(--display); }
+.wv-tt span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wv-tt .wv-ta { font: 500 14px/1.2 var(--font); opacity: .8; flex: 1; }
+.wv-bar { position: relative; height: 18px; margin-top: 6px; cursor: pointer; }
+.wv-track { position: absolute; left: 0; right: 0; top: 7px; height: 4px; border-radius: 2px; background: rgba(255,255,255,.3); }
+#wvFill { height: 100%; width: 0; border-radius: inherit; background: var(--acc); }
+.wv-row { display: flex; align-items: center; gap: 6px; }
+.wv-row .grow { flex: 1; }
+.wv-row .tb:not(.play) { color: #fff; }
+.wv-row .tb.play { width: 52px; height: 52px; }
+.wv-time { font-size: 12.5px; font-variant-numeric: tabular-nums; opacity: .85; min-width: 3.4em; }
+.wv-time + .tb.sm { margin-left: 4px; }
+.wv-box:fullscreen .wv-tt { font-size: 28px; } .wv-box:fullscreen .wv-tt .wv-ta { font-size: 18px; }
+.wv-box:fullscreen .wv-row .tb.play { width: 64px; height: 64px; }
+/* Watch tab: the same picture, large */
+.wv-page { padding-top: 6px; }
+.wv-box.big { width: min(100%, calc((100vh - 190px) * 16 / 9)); margin: 0 auto; }
+.wv-empty { color: var(--ink2); padding: 40px 12px; text-align: center; display: grid; gap: 14px; justify-items: center; }
+.wv-empty[hidden] { display: none; }
 /* atv-audio headphones on the player card (connect / disconnect) */
 .bconn { grid-area: bconn; display: flex; align-items: center; gap: 10px; padding: 6px 0 2px; color: var(--ink2); font-size: 12.5px; }
 .bconn[hidden] { display: none; }
@@ -493,10 +536,16 @@ html[data-look="vinyl"] .sheet > div { background: linear-gradient(#2e1f14, #1a1
   .top { grid-area: top; padding-top: 26px; } .status { grid-area: status; } .quick { grid-area: quick; } nav#tabs { grid-area: tabs; margin: 10px 0 0; padding: 10px 0; } main { grid-area: main; }
   #player { grid-area: player; align-self: start; position: sticky; top: 20px; margin-top: 20px; max-height: calc(100vh - 40px); overflow-y: auto; scrollbar-width: none;
     grid-template-columns: minmax(0, 1fr); grid-template-areas: "eyebrow" "art" "meta" "bar" "times" "ctl" "bnote" "vol" "bconn" "snd" "next"; padding: 24px 28px; gap: 0; }
+  #player.wv-on { grid-template-areas: "eyebrow" "vid" "meta" "bar" "times" "ctl" "bnote" "vol" "bconn" "snd" "next"; }
+  /* fixed heights above the controls (picture area, title, badges): the controls stay in one place for every item */
+  #player.wv-on .wv-box:not(.big) { margin: 16px 0 22px; width: 100%; height: var(--art); aspect-ratio: auto; }
   #player::-webkit-scrollbar { display: none; }
   #player .stage { justify-self: center; margin: 16px 0 22px; }
-  .np-title { font-size: 28px; }
-  html[data-look="noir"] .np-title, html[data-look="vinyl"] .np-title { font-size: 34px; }
+  #player .np-title { font-size: 21px; line-height: 1.15; min-height: calc(2 * 1.15em); }
+  html[data-look="noir"] #player .np-title, html[data-look="vinyl"] #player .np-title { font-size: 23px; line-height: 1.08; min-height: calc(2 * 1.08em); }
+  #player .np-tline { min-height: calc(2 * 1.15 * 21px); }
+  #player .np-sub { min-height: 1.3em; }
+  #player .facts { height: 19px; flex-wrap: nowrap; overflow: hidden; }
   .np-sub { font-size: 15.5px; }
   .tb .ic { width: 34px; height: 34px; }
   .tb.play { width: 76px; height: 76px; }
@@ -563,6 +612,16 @@ html[data-look="noir"] .plhead .name, html[data-look="vinyl"] .plhead .name { fo
       <div class="record"><div class="disc"><div class="lbl" id="recLabel"></div></div></div>
       <div class="art"><div class="ph" id="artPh"></div><img id="art" alt=""></div>
     </div>
+    <div class="wv-box" id="wvBox" hidden><img class="wv-cover" id="wvCover" alt=""><video id="wvVid" muted playsinline preload="auto" disablepictureinpicture></video>
+      <div class="wv-wait" id="wvWait" hidden></div>
+      <button class="tb sm wv-fs" id="wvFs" title="Full screen (double-click the picture)"></button>
+      <div class="wv-ctl" id="wvCtl">
+        <div class="wv-tt"><span id="wvTitle"></span><span class="wv-ta" id="wvArtist"></span></div>
+        <div class="wv-bar" id="wvBar"><div class="wv-track"><div id="wvFill"></div></div></div>
+        <div class="wv-row"><span class="wv-time" id="wvPos">0:00</span><span class="grow"></span>
+          <button class="tb" data-cmd="prev" id="wvPrev" title="Previous"></button><button class="tb play" data-cmd="toggle" id="wvPP" title="Play / pause (Space)"></button><button class="tb" data-cmd="next" id="wvNext" title="Next"></button>
+          <span class="grow"></span><span class="wv-time" id="wvDur">0:00</span><button class="tb sm" id="wvFs2" title="Full screen (F)"></button></div>
+      </div></div>
     <div class="np-meta">
       <div class="eyebrow mob-eyebrow"><span class="eq"><i></i><i></i><i></i><i></i></span><span class="npl">Now playing</span></div>
       <div class="np-tline"><div class="np-title" id="title">Nothing playing</div><button class="tb sm" id="love" title="Love" style="display:none"></button></div>
@@ -575,9 +634,10 @@ html[data-look="noir"] .plhead .name, html[data-look="vinyl"] .plhead .name { fo
       <button class="tb sm" id="shuf" title="Shuffle"></button>
       <button class="tb" data-cmd="prev" id="prevBtn" title="Previous"></button>
       <button class="tb play" id="pp" data-cmd="toggle" title="Play / pause"></button>
-      <button class="tb" data-cmd="stop" id="stopBtn" title="Stop: the TV Player's screen goes black, Play starts the item again" style="display:none"></button>
+      <button class="tb" data-cmd="stop" id="stopBtn" title="Stop: the TV Player's / LTVPlayer's picture goes away, Play starts the item again" style="display:none"></button>
       <button class="tb" data-cmd="next" id="nextBtn" title="Next"></button>
       <button class="tb sm" id="shot" title="Screenshot of the Apple TV screen"></button>
+      <button class="tb sm" id="vidBtn" title="Music video picture on / off (this browser)" style="display:none"></button>
     </div>
     <div class="bnote" id="note" hidden><span id="noteText"></span><button class="pill" id="noteOk">OK</button></div>
     <div class="vol" id="vol" hidden title="ATV-Server volume (the headphones' own volume)">
@@ -606,6 +666,7 @@ html[data-look="noir"] .plhead .name, html[data-look="vinyl"] .plhead .name { fo
     <button data-tab="videos">Videos</button>
     <button data-tab="playlists">Playlists</button>
     <button data-tab="queue">Queue</button>
+    <button data-tab="watch" id="tabWatch" hidden>Watch</button>
   </div></nav>
   <main id="main"></main>
 </div>
@@ -650,6 +711,7 @@ const ICONS = {
   speaker: F("M4 9.2h3.4L12 5.1v13.8l-4.6-4.1H4z") + S("M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.7 7.7 0 0 1 0 11", 1.9),
   speakerX: F("M4 9.2h3.4L12 5.1v13.8l-4.6-4.1H4z") + S("M15.5 9.5l5 5M20.5 9.5l-5 5", 1.9),
   stop: F("M7.5 6h9a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 16.5v-9A1.5 1.5 0 0 1 7.5 6z"),
+  expand: S("M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5", 2.2),
 };
 /** Swap a button's icon only when it changes. */
 const setIcon = (el, name) => { if (el.dataset.icon !== name) { el.dataset.icon = name; el.innerHTML = ic(name); } };
@@ -733,7 +795,7 @@ function applyLook() { root.dataset.look = look; root.dataset.motion = motion ? 
 
 /* ── State ── */
 // mode: "auto" = follow whichever app (Apple TV / iPhone) is playing; "tv" / "phone" = pinned. session = the queue shown.
-let mode = ["tv", "phone", "box", "mtv"].includes(localStorage.getItem("atvSession")) ? localStorage.getItem("atvSession") : "auto";
+let mode = ["tv", "phone", "box", "mtv", "ltv"].includes(localStorage.getItem("atvSession")) ? localStorage.getItem("atvSession") : "auto";
 let session = mode === "auto" ? "tv" : mode, sessionList = [], followTimer = null;
 let ws, lib = [], byId = new Map(), st = null, clockOffset = 0, tab = "search", query = "", openFolders = new Set();
 let scope = null, plQuery = "";  // scope = {root, folder}: Search limited to one folder (incl. subfolders); plQuery = filter inside the open playlist
@@ -848,7 +910,21 @@ function versionChip(c) {
   if (c.kind === "audio") { const n = vs.filter((v) => v.kind === "video").length; return n ? `▶ ${n} video${n === 1 ? "" : "s"}` : ""; }
   return (vs.find((v) => v.id === c.id) || {}).label || "Video";
 }
-const livePos = () => st ? st.position + (st.playing ? Date.now() / 1000 + clockOffset - st.position_at : 0) : 0;
+/* A player that says "playing" but whose position does not move (the ATV-Server player without headphones keeps
+   reporting the same second) must not be run forward here: two such reports in a row = stalled, the clock holds. */
+const clk = { key: null, pos: 0, at: 0, n: 0, stalled: false };
+function clockSample(s) {
+  const key = `${s.session}|${s.current ? s.current.id : ""}|${s.playing}`;
+  if (key !== clk.key || !s.playing) { Object.assign(clk, { key, pos: s.position, at: s.position_at, n: 0, stalled: false }); return; }
+  const dt = s.position_at - clk.at;
+  if (dt < 0.7) return;   // a state about something else (volume, queue): no new clock reading
+  const adv = s.position - clk.pos;
+  clk.n = adv > -0.5 && adv < dt * 0.3 ? clk.n + 1 : 0;   // a jump back is a seek, not a stall
+  clk.stalled = clk.n >= 2;
+  clk.pos = s.position; clk.at = s.position_at;
+}
+const moving = () => !!(st && st.playing && !clk.stalled);
+const livePos = () => st ? st.position + (moving() ? Date.now() / 1000 + clockOffset - st.position_at : 0) : 0;
 
 /** Sheet: every version of the current item (song and its music videos); a click plays it in place. */
 function versionsSheet() {
@@ -872,7 +948,8 @@ function versionsSheet() {
 const vol = { dragUntil: 0, last: 0, timer: null, pending: null };
 function volOut(s = st) {
   if (!s) return null;
-  if (s.session === "mtv") {
+  if (s.session === "box" && s.local) return s.local.percent != null ? { volume: s.local.percent, muted: !!s.local.muted } : null;   // a browser plays it: its volume
+  if (s.session === "mtv" || s.session === "ltv") {
     const k = s.sink;   // its sound goes to the headphones: their own volume (none while they are away); else its HDMI volume
     if (k && k.route) return k.output && k.output.ready ? k.output : null;
     return s.output && s.output.volume != null ? s.output : null;
@@ -884,7 +961,8 @@ function drawVolume(s) {
   const show = !!(out && out.volume != null);
   $("vol").hidden = !show;
   if (!show) return;
-  $("vol").title = s.session === "mtv" && !(s.sink && s.sink.route) ? "TV Player volume (the TV's own volume is separate)" : "ATV-Server volume (the headphones' own volume)";
+  $("vol").title = s.session === "box" && s.local ? "Volume of the browser that plays the Web Player"
+    : (s.session === "mtv" || s.session === "ltv") && !(s.sink && s.sink.route) ? `${s.session_name || "TV Player"} volume (the TV's own volume is separate)` : "ATV-Server volume (the headphones' own volume)";
   $("vol").classList.toggle("muted", !!out.muted);
   setIcon($("volMute"), out.muted ? "speakerX" : "speaker");
   $("volMute").classList.toggle("on", !out.muted);
@@ -908,14 +986,14 @@ $("volRange").onchange = () => { vol.dragUntil = Date.now() + 1500; clearTimeout
   const muted = !!(volOut() && volOut().muted); sendVolume(+$("volRange").value, muted); };
 $("volMute").onclick = () => { const o = volOut(); if (o && o.volume != null) sendVolume(o.volume, !o.muted); };
 
-/** Queues whose sound settings live on the server (atv-audio's "box", the TV Player "mtv"): notice + sound settings. */
-const SERVER_SOUND = ["box", "mtv"];
+/** Queues whose sound settings live on the server (atv-audio's "box", the TV Player "mtv", LTVPlayer "ltv"): notice + sound settings. */
+const SERVER_SOUND = ["box", "mtv", "ltv"];
 function drawBox(s) {
   const box = SERVER_SOUND.includes(s.session);
   const n = box && s.notice ? s.notice.text : "";
   $("note").hidden = !n;
   if (n) $("noteText").textContent = n;
-  $("snd").hidden = !box || !s.sound;
+  $("snd").hidden = !box || !s.sound || (s.session === "box" && !!s.local);   // a browser plays it: the server's EQ does not apply
   if (!box || !s.sound) return;
   const key = JSON.stringify(s.sound_presets || []);
   if (key !== drawBox.presets) {
@@ -1002,10 +1080,12 @@ function drawDisk(d) {
 function onState(s) {
   const prevScan = st && st.scanning;
   st = s; clockOffset = s.server_time - Date.now() / 1000;
+  clockSample(s);
   $("dot").className = "dot" + (s.players ? " ok" : "");
   // Server 0.10.0: the Apple TV and the iPhone each have their own queue; this page controls one of them.
   $("conn").textContent = s.session === "box" ? boxStatus(s)
     : s.session === "mtv" ? (s.players ? "TV Player running" : "TV Player not running")
+    : s.session === "ltv" ? (s.players ? "LTVPlayer running" : "LTVPlayer not running")
     : (s.players ? "app connected" : "app not open");
   if (s.sessions) sessionList = s.sessions;
   showShot(s.session || session);
@@ -1024,6 +1104,7 @@ function onState(s) {
   setIcon($("pp"), s.playing ? "pause" : "play"); setIcon($("miniPP"), s.playing ? "pause" : "play");
   $("shuf").classList.toggle("on", s.shuffle);
   drawMixTiles(s);
+  wvStep();
   // redraw lists only when something they show changed: a redraw between mouse-down and mouse-up swallows the click,
   // and players report their position every few seconds
   const curId = s.current ? s.current.id : null;
@@ -1045,6 +1126,7 @@ function codecLabel(c) {
 /** atv-audio's status line: running or not, and its output (headphones, codec). */
 function boxStatus(s) {
   if (!s.players) return "Web Player not running";
+  if (s.local) return `Web Player · plays in ${lp.ws ? "this browser" : "another browser"}`;
   const k = s.sink || {}, o = k.output;
   if (k.in_use_by_tv) return `Web Player · sound in use by the ${k.in_use_by || "Apple TV"}`;
   if (!o) return "Web Player · no sound output";
@@ -1053,12 +1135,12 @@ function boxStatus(s) {
 }
 
 /** Selector: Auto + one entry per app (▶ = playing). Auto shows which one it currently follows. atv-audio's own
- *  queue and the TV Player's only while that program runs (or while it is the one chosen). */
+ *  queue, the TV Player's and LTVPlayer's only while that program runs (or while it is the one chosen). */
 function drawSelector() {
   if (document.activeElement === $("out")) return;
   const label = (x) => `${x.name}${x.playing ? " ▶" : ""}`;
   const cur = sessionList.find((x) => x.session === session);
-  const shown = sessionList.filter((x) => !SERVER_SOUND.includes(x.session) || x.players || mode === x.session || session === x.session);
+  const shown = sessionList.filter((x) => ![...SERVER_SOUND, "ltv"].includes(x.session) || x.players || mode === x.session || session === x.session);
   $("out").innerHTML = `<option value="auto"${mode === "auto" ? " selected" : ""}>Auto${mode === "auto" && cur ? `: ${esc(label(cur))}` : ""}</option>` +
     shown.map((x) => `<option value="${esc(x.session)}"${mode === x.session ? " selected" : ""}>${esc(label(x))}</option>`).join("");
 }
@@ -1081,8 +1163,8 @@ function follow() {
 
 /** 📷 takes a screenshot of the Apple TV screen: only meaningful on the Apple TV queue. */
 function showShot(which) { $("shot").style.display = which === "tv" ? "" : "none"; showStop(which); }
-/** Stop is the TV Player's: its screen goes black (the other players only pause). */
-function showStop(which) { $("stopBtn").style.display = which === "mtv" ? "" : "none"; }
+/** Stop is the TV Player's and LTVPlayer's: the picture goes away (the other players only pause). */
+function showStop(which) { $("stopBtn").style.display = which === "mtv" || which === "ltv" ? "" : "none"; }
 
 function switchSession(next) {
   session = next;
@@ -1093,14 +1175,324 @@ function switchSession(next) {
 
 function tick() {
   if (st && st.current) {
-    const now = Date.now() / 1000 + clockOffset;
-    const pos = st.position + (st.playing ? now - st.position_at : 0);
+    const v = wvEl(), own = lpOn() && lp.item && st.session === "box" && st.current.id === lp.item.id && v.readyState >= 1;
+    const pos = own ? v.currentTime : livePos();   // this page plays it: its own clock, no 1 s steps
     const dur = st.duration || st.current.duration || 0;
     const frac = dur ? Math.min(1, Math.max(0, pos / dur)) : 0;
     $("pos").textContent = fmt(pos); $("dur").textContent = dur ? `-${fmt(dur - Math.min(pos, dur))}` : "0:00";
     $("fill").style.width = $("miniFill").style.width = `${frac * 100}%`; $("knob").style.left = `${frac * 100}%`;
+    if (wv.shown) { $("wvFill").style.width = `${frac * 100}%`; $("wvPos").textContent = $("pos").textContent; $("wvDur").textContent = $("dur").textContent; }
   } else { $("pos").textContent = $("dur").textContent = "0:00"; $("fill").style.width = $("miniFill").style.width = "0"; $("knob").style.left = "0"; }
   requestAnimationFrame(tick);
+}
+
+/* ── Web Player video (per browser): "picture" = the music video's picture here, muted, in step with the server's player
+   (the sound stays on the headphones); "off" = the cover only. Only on the Web Player queue and only for videos.
+   In step: the target is the server's clock (livePos) minus the picture delay (Bluetooth makes the sound late); small
+   drift is taken out by playing 0.9-1.1x, more than 1 s by a seek (at most one per 2 s). ── */
+const WV_MODES = { picture: "Picture (sound on the headphones)", off: "Off (cover only)", local: "This browser (picture and sound here)" };
+const wv = {
+  mode: WV_MODES[localStorage.getItem("atvVideo")] ? localStorage.getItem("atvVideo") : "picture",
+  delay: Math.max(0, Math.min(600, +(localStorage.getItem("atvVideoDelay") ?? 200) || 0)),   // ms the picture waits for the sound
+  id: null, lastSeek: 0, failed: new Set(), shown: false,
+};
+const wvEl = () => $("wvVid");
+/** Should the picture be up for this state? ("This browser": the item this page plays, when it is a video) */
+const wvWanted = (s = st) => lpOn() ? !!(s && s.session === "box" && lp.item && lp.item.kind === "video" && !wv.failed.has(lp.item.id))
+  : wv.mode === "picture" && s && s.session === "box" && s.current && s.current.kind === "video" && !wv.failed.has(s.current.id);
+const wvBig = () => tab === "watch" && !!(st && st.session === "box");
+/** One <video> for both places: the player card, or the Watch tab (moved, never copied: one download, one decoder). */
+function wvHome() {
+  const box = $("wvBox"), slot = wvBig() ? $("wvSlot") : null;
+  if (slot) { if (box.parentNode !== slot) slot.prepend(box); }
+  else if (box.parentNode !== $("player")) $("player").insertBefore(box, $("player").querySelector(":scope > .np-meta"));
+  box.classList.toggle("big", !!slot);
+  $("player").classList.toggle("wv-on", wv.shown && !slot);
+}
+function wvShow(on) {
+  if (on !== wv.shown) { wv.shown = on; $("wvBox").hidden = !on; }
+  wvHome();
+}
+function wvDrop() {
+  const v = wvEl();
+  if (wv.id !== null) { v.pause(); v.removeAttribute("src"); v.load(); wv.id = null; }
+  $("wvBox").classList.remove("in");
+  if (document.fullscreenElement === $("wvBox")) document.exitFullscreen().catch(() => {});
+  wvShow(false);
+}
+/** The Watch tab around the picture: what plays, or why nothing shows. */
+function wvPage() {
+  const e = $("wvEmpty"); if (!e) return;
+  const c = st && st.current;
+  let msg = "", btn = "";
+  if (wvWanted()) msg = "";
+  else if (!c) msg = "Nothing is playing.";
+  else if (wv.mode === "off") { msg = "The picture is off in this browser."; btn = `<button class="pill primary" id="wvOnBtn">${ic("film")} Turn the picture on</button>`; }
+  else if (c.kind !== "video") msg = st.prefer_videos ? "This song has no music video." : "A song is playing. Settings → Web Player video → \"Songs play as their music video\" shows songs as their video here.";
+  else if (wv.failed.has(c.id)) msg = "This video cannot play in this browser.";
+  const key = msg + btn;
+  if (e.dataset.key !== key) { e.dataset.key = key; e.innerHTML = msg ? `<div>${esc(msg)}</div>${btn}` : ""; const b = $("wvOnBtn"); if (b) b.onclick = () => wvSetMode("picture"); }
+  e.hidden = !msg;
+}
+let wvCtlTimer = 0;
+/** Overlay controls: shown on a mouse move / touch, hidden 2.5 s later while playing; always shown while paused. */
+function wvPoke() {
+  const box = $("wvBox");
+  box.classList.add("ctl-on");
+  clearTimeout(wvCtlTimer);
+  wvCtlTimer = setTimeout(() => { if (moving()) box.classList.remove("ctl-on"); }, 2500);
+}
+/** Runs 4 times a second and on every state: picture on/off, item, play/pause, drift. */
+function wvStep() {
+  const isBox = !!(st && st.session === "box");
+  $("vidBtn").style.display = isBox ? "" : "none";
+  $("vidBtn").classList.toggle("on", wv.mode !== "off");
+  if ($("tabWatch").hidden === isBox) $("tabWatch").hidden = !isBox;
+  if (tab === "watch" && st && !isBox) { tab = "search"; selectTab(); }
+  wvPage();
+  if (lpOn()) return lpStep();
+  if (!wvWanted()) return wvDrop();
+  const v = wvEl(), c = st.current, box = $("wvBox");
+  wvShow(true);
+  if (wv.id !== c.id) {
+    wv.id = c.id;
+    box.classList.remove("in");
+    $("wvCover").src = c.art ? artUrl(c.id) : "";
+    $("wvTitle").textContent = c.title || ""; $("wvArtist").textContent = c.artist || "";
+    v.src = `/media/${c.id}`;
+    wv.lastSeek = 0;
+    return;
+  }
+  setIcon($("wvPP"), st.playing ? "pause" : "play");
+  if (!moving()) box.classList.add("ctl-on");
+  // the server's player says playing but does not move: no sound output (headphones off) or it is still starting
+  const stuck = st.playing && clk.stalled;
+  const noOut = st.sink && st.sink.output && st.sink.output.ready === false && !st.local;
+  const wait = stuck ? (noOut ? "Headphones not connected: the picture waits for the sound" : "Waiting for the ATV-Server player…") : "";
+  if ($("wvWait").textContent !== wait) $("wvWait").textContent = wait;
+  $("wvWait").hidden = !wait;
+  if (document.hidden || v.readyState < 1) return;   // nobody looks / no metadata yet: the next step catches up
+  const run = moving();
+  const target = Math.max(0, livePos() - (run && !st.local ? wv.delay / 1000 : 0));   // another browser plays: no Bluetooth delay
+  const drift = v.currentTime - target, now = Date.now();
+  if (Math.abs(drift) > 1 || (!run && Math.abs(drift) > .25)) {
+    if (now - wv.lastSeek > 2000 || !run) { wv.lastSeek = now; v.playbackRate = 1; v.currentTime = target + (run ? .15 : 0); }
+  } else if (run) {
+    v.playbackRate = Math.abs(drift) < .04 ? 1 : Math.max(.9, Math.min(1.1, 1 - drift / 2));
+  }
+  if (run && v.paused) v.play().catch(() => {});
+  else if (!run && !v.paused) v.pause();
+}
+const wvFull = () => document.fullscreenElement === $("wvBox");
+const wvToggleFull = () => wvFull() ? document.exitFullscreen().catch(() => {}) : $("wvBox").requestFullscreen().catch(() => {});
+(() => {
+  const v = wvEl(), box = $("wvBox");
+  v.onplaying = v.onseeked = () => { if (v.videoWidth) box.classList.add("in"); };
+  v.onloadeddata = () => { if (!st || !st.playing) box.classList.add("in"); };
+  v.onerror = () => {   // this browser cannot play the file: the cover again for this item, said once
+    if (lpOn()) return lpError();
+    if (wv.id === null || !v.getAttribute("src")) return;
+    wv.failed.add(wv.id); toast("This video cannot play in this browser"); wvDrop();
+  };
+  $("wvFs").onclick = $("wvFs2").onclick = (e) => { e.stopPropagation(); wvToggleFull(); };
+  box.ondblclick = (e) => { if (!e.target.closest("button, .wv-bar")) wvToggleFull(); };
+  box.onmousemove = box.ontouchstart = box.onclick = wvPoke;
+  $("wvBar").onclick = (e) => {
+    e.stopPropagation(); if (!st || !st.current) return;
+    const r = $("wvBar").getBoundingClientRect(), dur = st.duration || st.current.duration || 0;
+    cmd("seek", { position: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * dur });
+  };
+  document.addEventListener("fullscreenchange", () => { setIcon($("wvFs2"), "expand"); if (wvFull()) wvPoke(); });
+  // keys while the picture is large (Watch tab or full screen): Space / K play-pause, arrows ±10 s, F full screen
+  document.addEventListener("keydown", (e) => {
+    if (!wv.shown || !(wvFull() || wvBig()) || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.target.closest && e.target.closest("input, textarea, select") || $("sheet").classList.contains("show")) return;
+    const k = e.key.toLowerCase();
+    if (k === " " || k === "k") cmd("toggle");
+    else if (k === "arrowleft" || k === "arrowright") cmd("seek", { position: Math.max(0, livePos() + (k === "arrowleft" ? -10 : 10)) });
+    else if (k === "f") wvToggleFull();
+    else return;
+    e.preventDefault(); wvPoke();
+  });
+  $("vidBtn").onclick = () => lpOn() ? videoSheet() : wvSetMode(wv.mode === "picture" ? "off" : "picture");
+  // a hidden tab stops the muted picture; "This browser" keeps playing (it is the sound)
+  document.addEventListener("visibilitychange", () => { if (document.hidden) { if (!lpOn() && !v.paused) v.pause(); } else wvStep(); });
+  setInterval(() => { if (st) wvStep(); }, 250);
+})();
+function wvSetMode(m) {
+  const was = wv.mode;
+  wv.mode = m; localStorage.setItem("atvVideo", m);
+  if (m === "local" && was !== "local") { wvDrop(); lpConnect(); }
+  else if (m !== "local" && was === "local") lpDisconnect();
+  wvStep();
+  if (st) { drawVolume(st); drawBox(st); drawHeadphones(st); }
+}
+
+/* ── "This browser" (wv.mode "local", server 0.34.0): this page IS the Web Player's player. A second socket joins as
+   role=player&kind=box&local=1; the server parks its own player (the headphones are free) and sends this page
+   load / control / volume like any player. The same <video> plays with sound (songs too: /media/<id>?web=1 gives
+   WavPack / ALAC as FLAC); status every second, ended, error. Mode changed / tab closed = the server's player gets the
+   queue back, paused. Another browser choosing it takes over (this one goes back to Picture). ── */
+const lp = { ws: null, retry: null, item: null, want: false, pos: 0, waiting: false, blocked: false, ended: false,
+  vol: Math.max(0, Math.min(100, +(localStorage.getItem("atvLocalVol") ?? 100))), muted: localStorage.getItem("atvLocalMuted") === "1" };
+function lpOn() { return wv.mode === "local"; }
+const lpSend = (o) => lp.ws && lp.ws.readyState === 1 && lp.ws.send(JSON.stringify(o));
+function lpConnect() {
+  if (!lpOn() || lp.ws) return;
+  clearTimeout(lp.retry);
+  const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?role=player&kind=box&local=1`);
+  lp.ws = ws;
+  ws.onopen = () => lpOutput();
+  ws.onclose = () => {
+    if (lp.ws === ws) lp.ws = null;
+    if (ws.dropped) return;
+    lpStop();
+    if (lpOn()) lp.retry = setTimeout(lpConnect, 3000);   // server restart / network: join again (paused)
+  };
+  ws.onmessage = (e) => { if (lp.ws === ws) lpMessage(ws, JSON.parse(e.data)); };
+}
+function lpDisconnect() {
+  clearTimeout(lp.retry);
+  const ws = lp.ws; lp.ws = null;
+  if (ws) { ws.dropped = true; ws.close(); }
+  lpStop();
+}
+function lpMessage(ws, m) {
+  if (m.type === "local_replaced") {
+    ws.dropped = true; lp.ws = null; lpStop();
+    wvSetMode("picture"); toast("The Web Player plays in another browser now");
+  } else if (m.type === "load") lpLoad(m);
+  else if (m.type === "control") lpControl(m);
+  else if (m.type === "volume") { lp.vol = m.percent; lp.muted = !!m.muted; lpApplyVol(); lpOutput(); }
+}
+function lpApplyVol() { const v = wvEl(); v.volume = lp.vol / 100; v.muted = lp.muted; }
+function lpOutput() {
+  localStorage.setItem("atvLocalVol", lp.vol); localStorage.setItem("atvLocalMuted", lp.muted ? "1" : "0");
+  lpSend({ type: "output", percent: lp.vol, muted: lp.muted });
+}
+function lpLoad(m) {
+  const v = wvEl(), it = m.item;
+  lp.item = it || null; lp.want = !!m.autoplay; lp.pos = Math.max(0, +m.position || 0);
+  lp.waiting = lp.blocked = lp.ended = false;
+  wv.id = null;
+  if (!it) { lpStop(); return; }
+  lpApplyVol();
+  v.playbackRate = 1;
+  v.src = `/media/${it.id}?web=1`;   // a fresh start even for the same item (Previous at 0:00, a reload)
+  lpMeta(it);
+  lpStatus();
+  lpStep();
+}
+function lpPlay() {
+  const v = wvEl();
+  if (!lp.item || v.readyState < 1) return;   // loadedmetadata starts it
+  v.play().then(() => { lp.blocked = false; lpStep(); }).catch((e) => {
+    if (e && e.name === "NotAllowedError") {   // the browser wants a click on this page first
+      lp.blocked = true; lp.want = false;
+      lpSend({ type: "notice", text: "Click Play to start the sound in this browser" });
+      lpStatus(); lpStep();
+    }
+  });
+}
+function lpControl(m) {
+  const v = wvEl();
+  if (m.action === "play") { lp.want = true; lpPlay(); }
+  else if (m.action === "pause") { lp.want = false; v.pause(); }
+  else if (m.action === "toggle") { lp.want = v.paused; if (lp.want) lpPlay(); else v.pause(); }
+  else if (m.action === "seek") {
+    const p = Math.max(0, +m.position || 0);
+    if (v.readyState >= 1) { v.currentTime = p; lp.ended = false; } else lp.pos = p;
+  }
+  lpStatus();
+}
+function lpStatus() {
+  if (!lp.item) return;
+  const v = wvEl(), meta = v.readyState >= 1;
+  lpSend({ type: "status", item: lp.item.id, playing: !v.paused && !v.ended && !lp.waiting,
+    position: meta ? v.currentTime : lp.pos, duration: meta && isFinite(v.duration) ? v.duration : lp.item.duration || 0 });
+}
+function lpError() {
+  const v = wvEl();
+  if (!lp.item || !v.getAttribute("src")) return;
+  const e = v.error, msg = e ? `${["", "aborted", "network", "decode", "format not supported"][e.code] || e.code}${e.message ? `: ${e.message}` : ""}` : "unknown";
+  toast("This item cannot play in this browser: skipped");
+  lpSend({ type: "error", item: lp.item.id, message: `browser: ${msg}`.slice(0, 200) });
+}
+function lpStop() {
+  const v = wvEl();
+  lp.item = null; lp.want = false;
+  if (v.getAttribute("src")) { v.pause(); v.removeAttribute("src"); v.load(); }
+  v.muted = true; v.volume = 1;   // the picture modes play it muted
+  wv.id = null;
+  wvShow(false);
+}
+/** System media keys / the Windows media overlay act through the server like the page's own buttons. */
+function lpMeta(it) {
+  if (!("mediaSession" in navigator)) return;
+  try {
+    navigator.mediaSession.metadata = new MediaMetadata({ title: it.title || "", artist: it.artist || "", album: it.album || "",
+      artwork: it.art ? [{ src: artUrl(it.id), sizes: "512x512", type: "image/jpeg" }] : [] });
+    for (const [a, c] of [["play", "play"], ["pause", "pause"], ["nexttrack", "next"], ["previoustrack", "prev"]])
+      navigator.mediaSession.setActionHandler(a, () => cmd(c, c === "prev" ? { position: livePos() } : {}));
+  } catch {}
+}
+/** The picture panel while this page plays: only for videos on the Web Player queue's page; the sound never stops here. */
+function lpStep() {
+  const box = $("wvBox"), on = wvWanted();
+  wvShow(on);
+  if (on && wv.id !== lp.item.id) {
+    wv.id = lp.item.id;
+    box.classList.remove("in");
+    $("wvCover").src = lp.item.art ? artUrl(lp.item.id) : "";
+    $("wvTitle").textContent = lp.item.title || ""; $("wvArtist").textContent = lp.item.artist || "";
+  }
+  const v = wvEl(), playing = !v.paused && !v.ended;
+  setIcon($("wvPP"), playing ? "pause" : "play");
+  if (!playing) box.classList.add("ctl-on");
+  const wait = lp.blocked ? "Click ▶ to start the sound in this browser" : "";
+  if ($("wvWait").textContent !== wait) $("wvWait").textContent = wait;
+  $("wvWait").hidden = !wait;
+}
+(() => {
+  const v = wvEl();
+  v.addEventListener("loadedmetadata", () => {
+    if (!lpOn() || !lp.item) return;
+    if (lp.pos > 0) v.currentTime = Math.min(lp.pos, isFinite(v.duration) ? Math.max(0, v.duration - 0.5) : lp.pos);
+    if (lp.want) lpPlay();
+    lpStatus();
+  });
+  for (const ev of ["play", "pause", "seeked", "playing"]) v.addEventListener(ev, () => {
+    if (!lpOn()) return;
+    if (ev === "playing") lp.waiting = false;
+    lpStatus(); lpStep();
+  });
+  v.addEventListener("waiting", () => { if (lpOn()) { lp.waiting = true; lpStatus(); } });
+  v.addEventListener("ended", () => {
+    if (!lpOn() || !lp.item || lp.ended) return;
+    lp.ended = true; lpStatus();
+    lpSend({ type: "ended", item: lp.item.id });
+  });
+  setInterval(() => { if (lpOn() && lp.item && !wvEl().paused) lpStatus(); }, 1000);
+})();
+function videoSheet() {
+  // "Prefer music videos" is the Web Player queue's own server setting (all browsers); shown only on that queue
+  let prefer = !!(st && st.prefer_videos);
+  const draw = () => `<div class="st">Web Player video</div><div class="set-hint">This browser only.</div>` +
+    `<div class="list">` + Object.entries(WV_MODES).map(([k, l]) => `<button class="opt" data-wv="${k}">${ic(k === "off" ? "note" : k === "local" ? "speaker" : "film")}<span class="t" style="flex:1">${l}</span>${wv.mode === k ? ic("check") : ""}</button>`).join("") + `</div>` +
+    (wv.mode === "local" ? `<div class="set-hint">This browser plays the Web Player queue; the headphones are free for the other players. Closing the tab gives the queue back to the ATV-Server, paused.</div>`
+      : sec("Picture delay") + `<div class="set-row"><div class="set-main"><div class="set-t">${wv.delay} ms</div><div class="set-s">Picture later to meet the headphones' sound</div></div>` +
+    `<button class="ib" data-wvd="-20" aria-label="Earlier">−</button><button class="ib" data-wvd="20" aria-label="Later">+</button></div>`) +
+    (st && st.session === "box" ? sec("Web Player queue") + `<div class="switch${prefer ? " on" : ""}" data-wvp="1"><span>Songs play as their music video</span><i></i></div>` +
+      `<div class="set-hint">For every browser. Songs without a music video stay songs.</div>` : "") +
+    `<button class="opt cancel" data-wv="back">Back</button>`;
+  openSheet(draw(), (e) => {
+    const b = e.target.closest("[data-wv],[data-wvd],[data-wvp]"); if (!b) return;
+    if (b.dataset.wv === "back") return settingsMenu();
+    if (b.dataset.wv) wvSetMode(b.dataset.wv);
+    if (b.dataset.wvd) { wv.delay = Math.max(0, Math.min(600, wv.delay + +b.dataset.wvd)); localStorage.setItem("atvVideoDelay", wv.delay); }
+    if (b.dataset.wvp && st && st.session === "box") { prefer = !prefer; cmd("prefer_videos", { on: prefer }); }
+    $("sheetBody").innerHTML = draw();
+  });
 }
 
 /** Playlists a file is in (from the details loadPlaylists fetches), as a pill on the far right of its row. */
@@ -1142,7 +1534,13 @@ function filterPlaylistRows() {
 
 function render() {
   const main = $("main");
+  wvHome();   // the picture leaves the Watch tab before main is redrawn (a redraw would delete it)
   drawSelbar();
+  if (tab === "watch") {
+    if (!$("wvSlot")) main.innerHTML = `<div class="wv-page"><div id="wvSlot"></div><div class="wv-empty" id="wvEmpty" hidden></div></div>`;
+    wvHome(); wvPage();
+    return;
+  }
   if (tab === "search") {
     const q = query.trim().toLowerCase();
     let items = q || scope ? searchItems(q) : [];
@@ -1609,14 +2007,15 @@ async function settingsMenu() {
   try { await loadCfg(); } catch { cfg = null; }
   const row = (k, icon, t, sub) => `<button class="opt" data-m="${k}">${ic(icon)}<span class="grow"><span class="t">${t}</span>${sub ? `<span class="s" style="display:block">${esc(sub)}</span>` : ""}</span>${ic("chev")}</button>`;
   openSheet(`<div class="st">Settings</div>` + row("look", "look", "Look", "This browser") +
+    row("video", "film", "Web Player video", { picture: "Picture · this browser", off: "Off · this browser", local: "Picture and sound in this browser" }[wv.mode]) +
     row("lib", "folder", "Library", cfg ? `${cfg.roots.length} folder${cfg.roots.length === 1 ? "" : "s"}` : "") +
     row("mixes", "shuffle", "Mixes", "The two Home shuffle tiles") +
-    row("audio", "speaker", "Audio", "TV Player, ATV-Server headphones") + row("server", "refresh", "Server", "Status, name, password, restart") +
+    row("audio", "speaker", "Audio", "TV Player, LTVPlayer, ATV-Server headphones") + row("server", "refresh", "Server", "Status, name, password, restart") +
     row("backup", "save", "Backup", "Playlists, Mixes, Loved, play history") +
     (cfg && cfg.admin ? `<div class="set-hint">${ic("lock")} ${cfg.unlocked ? "Unlocked in this browser" : "Locked: changes ask for the admin password"}</div>` : "") +
     `<button class="opt cancel" data-m="close">Done</button>`, (e) => {
     const b = e.target.closest("[data-m]"); if (!b) return;
-    ({ look: lookSheet, lib: libSheet, mixes: mixesSheet, audio: audioSheet, server: serverSheet, backup: backupSheet, close: closeSheet })[b.dataset.m]();
+    ({ look: lookSheet, video: videoSheet, lib: libSheet, mixes: mixesSheet, audio: audioSheet, server: serverSheet, backup: backupSheet, close: closeSheet })[b.dataset.m]();
   });
 }
 
@@ -1769,7 +2168,8 @@ async function audioSheet() {
   let lastKey = null;
   const draw = async () => {
     if (!$("sheet").classList.contains("show") || !$("sheetBody").querySelector("[data-audio-sheet]")) { clearInterval(audioPoll); audioPoll = null; return; }
-    let s, m; try { s = await (await fetch("/api/state?session=box")).json(); m = await (await fetch("/api/state?session=mtv")).json(); } catch { return; }
+    const scr = ((st && st.session) || session) === "ltv" ? "ltv" : "mtv";   // the TV screen this sheet shows: TV Player or LTVPlayer
+    let s, m; try { s = await (await fetch("/api/state?session=box")).json(); m = await (await fetch(`/api/state?session=${scr}`)).json(); } catch { return; }
     const k = s.sink || {}, a = k.audio || {}, key = JSON.stringify([k.connected, a, k.output, k.sinks, m.players, m.output, m.sink, rmtOpen, (st && st.session) || session]);
     if (key === lastKey) return;
     lastKey = key;
@@ -1794,15 +2194,16 @@ async function audioSheet() {
     const sessName = ((sessionList || []).find((x) => x.session === sess) || {}).name || "";
     const mo = m.output || {}, mk = m.sink || {};
     const hpOn = mo.sound === "headphones", hpReady = !!(mk.output && mk.output.ready);
-    const seg = (out, label, on) => `<button class="pill${on ? " primary" : ""}" data-a="mtv-sound" data-out="${out}">${label}</button>`;
-    const tvp = !m.players ? sec("TV Player") + `<div class="set-row"><span class="set-dot"></span><div class="set-main"><div class="set-t">${esc(mo.name || "TV Player")}</div><div class="set-s">Not running</div></div></div>` :
-      sec("TV Player") + `<div class="set-row"><span class="set-dot on"></span><div class="set-main"><div class="set-t">${esc(mo.name || "TV Player")}</div>` +
+    const seg = (out, label, on) => `<button class="pill${on ? " primary" : ""}" data-a="mtv-sound" data-out="${out}" data-session="${scr}">${label}</button>`;
+    const scrName = scr === "ltv" ? "LTVPlayer" : "TV Player";
+    const tvp = !m.players ? sec(scrName) + `<div class="set-row"><span class="set-dot"></span><div class="set-main"><div class="set-t">${esc(mo.name || "TV Player")}</div><div class="set-s">Not running</div></div></div>` :
+      sec(scrName) + `<div class="set-row"><span class="set-dot on"></span><div class="set-main"><div class="set-t">${esc(mo.name || scrName)}</div>` +
       `<div class="set-s">${esc(mo.screen || "Running")}</div></div></div>` +
-      sec("Sound goes to") + `<div class="set-seg">${seg("hdmi", "HDMI · TV or soundbar", !hpOn)}${seg("headphones", "Headphones", hpOn)}</div>` +
+      sec("Sound goes to") + `<div class="set-seg">${seg("hdmi", scr === "ltv" ? "TV · its own sound" : "HDMI · TV or soundbar", !hpOn)}${seg("headphones", "Headphones", hpOn)}</div>` +
       `<div class="set-hint${hpOn && !hpReady ? " set-bad" : ""}">${hpOn ? (hpReady ? `Playing on ${esc(mk.output.name || "the headphones")}${mk.output.codec ? ` · ${esc(codecLabel(mk.output.codec))}` : ""}. The volume bar is the headphones' own volume.`
-        : "The headphones are not connected: playback pauses with a notice. Connect them below.") : "The volume bar is the TV Player's own volume; the TV's or the soundbar's volume is separate."}</div>` +
+        : "The headphones are not connected: playback pauses with a notice. Connect them below.") : scr === "ltv" ? "The TV's own volume keys set the sound." : "The volume bar is the TV Player's own volume; the TV's or the soundbar's volume is separate."}</div>` +
       remoteSection(m);
-    const intro = sess === "mtv" ? tvp
+    const intro = sess === "mtv" || sess === "ltv" ? tvp
       : sess === "phone" ? `<div class="set-hint">The iPhone plays on the phone itself (or CarPlay): nothing to set here.</div>`
       : sess === "tv" ? `<div class="set-hint">The Apple TV chooses its sound itself: Settings › Sound › Sound output. With ATV-Server it plays on the headphones below.</div>`
       : `<div class="set-hint">The Web Player always plays on the headphones below.</div>`;
@@ -1813,7 +2214,7 @@ async function audioSheet() {
       `<div class="set-hint">Playing on ${esc(codecLabel(cur))}. Switching cuts the sound for a few seconds (the headphones chime); pause first. aptX Adaptive plays 24 bit / 96 kHz when Hi-Res is on in the headphones' app.</div>` : "";
     const heads = sess === "phone" ? "" : sec("Headphones · ATV-Server") +
       (!k.connected ? `<div class="set-hint">${progs.length ? "Switching…" : "ATV-Server is not running."}</div>` :
-        `<div class="set-hint">${dg ? "Headphones on the ATV-Server server's USB dongle." : "Bluetooth headphones paired with the ATV-Server server (its own adapter, not the TV Player's)."} The Apple TV, the Web Player and the TV Player play on them when their sound is set to ATV-Server.</div>` +
+        `<div class="set-hint">${dg ? "Headphones on the ATV-Server server's USB dongle." : "Bluetooth headphones paired with the ATV-Server server (its own adapter, not the TV Player's)."} The Apple TV, the Web Player, the TV Player and LTVPlayer play on them when their sound is set to ATV-Server.</div>` +
         progRows +
         (dg ? dongle : a.can_bluetooth ? (devs || `<div class="set-hint">No headphones paired yet.</div>`) +
           `<div class="set-btns"><button class="pill" data-a="scan"${a.scanning ? " disabled" : ""}>${a.scanning ? "Looking…" : "Find headphones"}</button><span class="grow"></span></div>` +
@@ -1849,7 +2250,7 @@ async function audioSheet() {
     }
     if (b.dataset.a === "mtv-sound") {   // the TV Player's sound: HDMI or the atv-audio headphones
       b.disabled = true;
-      return sapi("POST", "/api/mtv-sound", { output: b.dataset.out }, audioSheet).catch(() => {}).then(() => setTimeout(draw, 300));
+      return sapi("POST", "/api/mtv-sound", { output: b.dataset.out, session: b.dataset.session || "mtv" }, audioSheet).catch(() => {}).then(() => setTimeout(draw, 300));
     }
     if (b.dataset.a === "codec") { b.disabled = true; toast("Switching the codec…"); return audioCmd({ op: "set_codec", output: b.dataset.codec }); }
     if (b.dataset.a === "use") { b.disabled = true; toast("Moving the headphones…"); return audioCmd({ op: "set_sink", sink: b.dataset.sink }); }
@@ -1920,6 +2321,7 @@ function remoteSection(m) {
 /** Headphones on the player card: atv-audio's own queue, or the Apple TV while its sound goes to atv-audio. */
 function drawHeadphones(s) {
   const k = s.sink || {}, a = k.audio;
+  if (s.session === "box" && s.local) { $("bconn").hidden = true; return; }   // a browser plays it: no headphones row
   const dg = a && a.dongle;
   if (dg && dg.state && (s.session === "box" || k.route)) {  // headphones through a dongle: no list, one Connect button
     const on = ["connected", "streaming", "voice"].includes(dg.state);
@@ -2258,7 +2660,7 @@ $("shot").onclick = async () => {
 
 // static icons
 $("prevBtn").innerHTML = ic("prev"); $("nextBtn").innerHTML = ic("next"); $("pp").innerHTML = ic("play"); $("miniPP").innerHTML = ic("play"); $("miniNext").innerHTML = ic("next");
-$("shuf").innerHTML = ic("shuffle"); $("shot").innerHTML = ic("camera"); $("stopBtn").innerHTML = ic("stop"); $("lookBtn").innerHTML = ic("look"); $("rescan").innerHTML = rescanLabel(false);
+$("shuf").innerHTML = ic("shuffle"); $("shot").innerHTML = ic("camera"); $("vidBtn").innerHTML = ic("film"); $("wvFs").innerHTML = ic("expand"); $("wvFs2").innerHTML = ic("expand"); $("wvPrev").innerHTML = ic("prev"); $("wvNext").innerHTML = ic("next"); setIcon($("wvPP"), "play"); $("stopBtn").innerHTML = ic("stop"); $("lookBtn").innerHTML = ic("look"); $("rescan").innerHTML = rescanLabel(false);
 document.querySelectorAll(".shufI").forEach((e) => { e.outerHTML = ic("shuffle"); }); document.querySelector(".filmI").outerHTML = ic("film");
 $("mixT1").oncontextmenu = $("mixT2").oncontextmenu = (e) => { e.preventDefault(); mixesSheet(); };
 $("artPh").innerHTML = ic("note");
@@ -2267,6 +2669,7 @@ new IntersectionObserver(([e]) => $("mini").classList.toggle("show", !e.isInters
 
 applyLook();
 connect(); loadLibrary(); loadPlaylists(); loadAuto(); requestAnimationFrame(tick);
+if (lpOn()) lpConnect();   // "This browser" survives a reload (the server then holds the queue paused)
 </script>
 </body>
 </html>

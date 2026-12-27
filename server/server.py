@@ -63,7 +63,7 @@ DB = DATA / "library.db"
 STATE_FILE = DATA / "state.json"
 STATIC = Path(__file__).resolve().parent / "static"
 PORT = int(os.environ.get("ATV_PORT", "8080"))
-VERSION = "0.31.0"
+VERSION = "0.34.2"
 ROOT_NAMES = SETTINGS.root_names()  # display name per root key (same in-place rule)
 STARTED = time.time()
 
@@ -101,6 +101,12 @@ ACTIVE_SINK: dict = {"id": None}
 # the same headphones, and without any sound iOS suspends it when locked). VIEWERS: iPhone sockets in that mode; they
 # get the phone session's state but no load / control, and their player reports are ignored.
 PHONE_SRV: dict = {"on": False}
+# "This browser" on the web page (0.34.0): the page itself plays the Web Player queue (picture + sound on that PC). It
+# joins as role=player&kind=box&local=1; the atv-audio program's box player is PARKED meanwhile (still a player of
+# session "box" in PLAYERS, but not in box.players: it gets nothing, its reports are dropped) and the headphone rules
+# (the Apple TV / iPhone / TV Player own the output) do not apply to the box. The newest browser wins; the browser
+# leaving gives the queue back to the server's player, paused. out: its {percent, muted} (the page's volume slider).
+LOCAL_BOX: dict = {"ws": None, "out": None}
 VIEWERS: set = set()
 VIEWER_TYPES = ("cmd", "ping", "log", "volume", "server_play", "server_sound")
 SWITCH_LOCK = asyncio.Lock()
@@ -108,7 +114,7 @@ ART_LOCKS: dict[int, asyncio.Lock] = {}
 
 SUMMARY_KEYS = ("id", "kind", "title", "artist", "album", "folder", "root", "duration", "lossless",
                 "codec", "acodec", "track", "disc", "year", "width", "height", "hidden", "lufs", "tpeak", "lyr",
-                "fps", "dyn", "videos")
+                "fps", "dyn", "vlead", "videos")
 FULL_KEYS = SUMMARY_KEYS + ("audio_track", "audio_ord", "sub_track", "sub_ord", "channels", "bitrate")
 
 
@@ -277,13 +283,18 @@ def collection(name, root=None, folder=None, recursive=True, playlist=None, mix=
 # one session at a time: ?session=<kind> on /ws or a {"type": "select", "session": <kind>} message.
 
 STATE_VERSION = 3  # 3 = repeat is always "all" (stored "off" / "one" are dropped on load)
-KINDS = ("tv", "phone", "box", "mtv")
+KINDS = ("tv", "phone", "box", "mtv", "ltv")
 # "box": the atv-audio program plays this queue by itself (player role kind=box), the web remote is its only UI.
 # "mtv": a video player on its own screen output (mtv/ in the repo); its own queue, controlled from its on-screen UI
 # and the web remote. Unlike "box" it never shares an output with the Apple TV.
-KIND_NAMES = {"tv": "Apple TV", "phone": "iPhone", "box": "Web Player", "mtv": "TV Player"}
+# "ltv": a web app on a TV (static/ltv/, LTVPlayer); plays its own queue on its own screen, controlled from its own UI
+# and the web remote. Its sound is the TV's own, or (0.33.0) the atv-audio headphones exactly like the TV Player's.
+KIND_NAMES = {"tv": "Apple TV", "phone": "iPhone", "box": "Web Player", "mtv": "TV Player", "ltv": "LTVPlayer"}
+# Players with their own picture whose sound the server makes on the headphones (route / lip_sync / clock / sink_volume /
+# sink_connect / output from the player, Stop, the server's sound message): the TV Player and LTVPlayer.
+TV_SCREENS = ("mtv", "ltv")
 # Sessions whose player gets its sound settings (preset, boost, loudness) from the server: `sound` before every load.
-SERVER_SOUND = ("box", "mtv")
+SERVER_SOUND = ("box", "mtv", "ltv")
 SAVED_KEYS = ("queue", "original", "index", "shuffle", "repeat", "position", "source", "source_items",
               "prefer_videos", "swapped", "pinned", "dropped", "noted", "sound")
 
@@ -313,8 +324,7 @@ class Session:
         # entry -> the song it replaced (also for a version picked by hand); pinned: entries picked by hand with
         # switch_version, which the flag never changes back; dropped: video -> songs left out for it ("no doubles"),
         # put back when the flag goes off.
-        self.prefer_videos = False
-        self.prefer_reset = False  # a stored "prefer videos" was switched off at load (Web Player): see on_startup
+        self.prefer_videos = kind == "ltv"  # LTVPlayer shows pictures: on by default (a stored state wins on load)
         self.swapped: dict[int, int] = {}
         self.pinned: list[int] = []
         self.dropped: dict[int, list[int]] = {}
@@ -331,7 +341,8 @@ class Session:
 
     @property
     def players(self):
-        return [ws for ws, kind in PLAYERS.items() if kind == self.kind and ws not in VIEWERS]
+        lw = LOCAL_BOX["ws"] if self.kind == "box" else None  # a browser plays the box queue: only that one counts
+        return [ws for ws, kind in PLAYERS.items() if kind == self.kind and ws not in VIEWERS and (lw is None or ws is lw)]
 
     @property
     def viewers(self):
@@ -367,9 +378,10 @@ class Session:
             "players": len(self.players), "scanning": SCANNING, "last_scan": LAST_SCAN, "version": VERSION,
             "server_name": server_name(), "disk": DISK,
             "sink": (sink_state(self.kind) if self.kind == "tv" else box_sink_state() if self.kind == "box"
-                     else mtv_sink_state() if self.kind == "mtv" else phone_sink_state()),
+                     else mtv_sink_state(self.kind) if self.kind in TV_SCREENS
+                     else phone_sink_state() if self.kind == "phone" else None),
             **(box_extra(self) if self.kind in SERVER_SOUND else {}),
-            **({"output": mtv_output(self)} if self.kind == "mtv" else {}),
+            **({"output": mtv_output(self)} if self.kind in TV_SCREENS else {}),
         }
 
     def save(self):
@@ -389,9 +401,7 @@ class Session:
             if k in data:
                 setattr(self, k, data[k])
         self.repeat = "all"  # states saved with "off" / "one" (before 0.30.0) play endlessly too
-        was = bool(self.prefer_videos)
-        self.prefer_videos = was and self.kind != "box"  # the Web Player cannot show videos
-        self.prefer_reset = was and not self.prefer_videos  # on_startup puts the songs back
+        self.prefer_videos = bool(self.prefer_videos)  # the Web Player too since 0.33.1 (it shows the picture now)
         self.swapped = {int(k): int(v) for k, v in (self.swapped or {}).items()}  # JSON keys are strings
         self.pinned = [int(i) for i in self.pinned or []]
         self.dropped = {int(k): [int(i) for i in v] for k, v in (self.dropped or {}).items()}
@@ -1026,6 +1036,7 @@ def clean_audio_info(data):
 IN_USE_NOTICE = "atv-audio is in use by the Apple TV: paused"
 IN_USE_NOTICE_MTV = "atv-audio is in use by the TV Player: paused"
 IN_USE_NOTICE_PHONE = "atv-audio is in use by the iPhone: paused"
+IN_USE_NOTICE_LTV = "atv-audio is in use by LTVPlayer: paused"
 BOX_CURVES = {v: box_sound.curve(v) for v, _ in box_sound.choices() if v not in ("off", "custom")}  # editor: start from
 
 
@@ -1033,7 +1044,7 @@ BOX_CURVES = {v: box_sound.curve(v) for v, _ in box_sound.choices() if v not in 
 # 2026-11-13: the TV Player is an alternative to the Apple TV, not its replacement; 2026-11-14: the iPhone may use them
 # too). One output, one source: the last one to press Play takes the headphones, the one that had them is paused with a
 # notice (sink_claim).
-ROUTERS = ("tv", "mtv", "phone")  # sessions whose sound can go to the headphones; also the order when nobody claimed
+ROUTERS = ("tv", "mtv", "ltv", "phone")  # sessions whose sound can go to the headphones; also the order when nobody claimed
 SINK_CLAIM = {"kind": None}  # one of ROUTERS: holds the headphones (chose them while nobody else did, or pressed Play last)
 CLAIM_GUARD = 2.0  # s after giving the headphones away in which a session's Play does not take them back
 
@@ -1054,9 +1065,10 @@ def owner_kind(assume=None):
     return next((k for k in ROUTERS if route_on(k, assume)), "tv")
 
 
-def mtv_routed():
-    """The TV Player feeds the headphones (its sound output is the headphones and it holds them)."""
-    return owner_kind() == "mtv"
+def mtv_routed(kind="mtv"):
+    """The TV Player (or LTVPlayer: kind "ltv") feeds the headphones (its sound output is the headphones and it holds
+    them)."""
+    return owner_kind() == kind
 
 
 def route_claim(kind, on):
@@ -1136,7 +1148,8 @@ def tv_owns_output():
 
 
 def in_use_notice():
-    return {"tv": IN_USE_NOTICE, "mtv": IN_USE_NOTICE_MTV, "phone": IN_USE_NOTICE_PHONE}[sink_owner().kind]
+    return {"tv": IN_USE_NOTICE, "mtv": IN_USE_NOTICE_MTV, "ltv": IN_USE_NOTICE_LTV,
+            "phone": IN_USE_NOTICE_PHONE}[sink_owner().kind]
 
 
 def box_sink_state():
@@ -1169,6 +1182,69 @@ def box_player_ws():
     """The active program's box player (None: no atv-audio program connected)."""
     ws = BOX_OF.get(ACTIVE_SINK["id"]) if ACTIVE_SINK["id"] else None
     return ws if ws is not None and ws in PLAYERS else None
+
+
+# ---------------------------------------------------------------- "This browser": the web page plays the box queue (0.34.0)
+def box_local():
+    """The browser that plays the Web Player queue itself, or None (the atv-audio program's box player plays it)."""
+    ws = LOCAL_BOX["ws"]
+    return ws if ws is not None and ws in PLAYERS else None
+
+
+def box_parked(ws):
+    """A box player (the atv-audio program's) that waits while a browser plays the Web Player queue."""
+    return LOCAL_BOX["ws"] is not None and ws is not LOCAL_BOX["ws"] and PLAYERS.get(ws) == "box"
+
+
+def local_state():
+    """The box state's `local`: a browser plays the queue ({percent, muted} = its volume), or None."""
+    if box_local() is None:
+        return None
+    return dict(LOCAL_BOX["out"] or {"percent": None, "muted": False})
+
+
+async def box_local_join(ws):
+    """A browser chose "This browser": it becomes the box queue's player. Like any change of the sound output the
+    queue stays where it is, paused; the server's own box player (if any) is paused and parked; an older browser
+    that played it is told and dropped (the newest wins)."""
+    box = SESSIONS["box"]
+    pos = live_position(box)
+    old = LOCAL_BOX["ws"]
+    if old is not None and old is not ws:
+        PLAYERS.pop(old, None)
+        await send(old, {"type": "local_replaced"})
+        asyncio.create_task(old.close(message=b"replaced"))
+    was_server = LOCAL_BOX["ws"] is None
+    LOCAL_BOX["ws"], LOCAL_BOX["out"] = ws, None
+    bws = box_player_ws()
+    if was_server and bws is not None and PLAYERS.get(bws) == "box" and (box.want_play or box.playing):
+        await send(bws, {"type": "control", "action": "pause"})
+    box.want_play = box.playing = False
+    box.position, box.position_at = pos, time.time()
+    box.notice = None
+    box.save()
+    log.info("Web Player: plays in a browser now (%s, at %.0f s)%s", (box.current or {}).get("title"), pos,
+             "" if was_server else "; it replaced another browser")
+    await send(ws, {"type": "state", "state": box.to_dict()})
+    if box.current and await ensure_current_file(box):
+        await send(ws, load_message(box, False, pos))
+
+
+async def box_local_leave(ws):
+    """The browser stopped playing the box queue (mode changed, tab closed, connection lost): the server's player
+    gets the queue back, paused at the browser's last position."""
+    box = SESSIONS["box"]
+    pos = live_position(box)
+    LOCAL_BOX["ws"], LOCAL_BOX["out"] = None, None
+    PLAYERS.pop(ws, None)
+    box.want_play = box.playing = False
+    box.position, box.position_at = pos, time.time()
+    box.save()
+    log.info("Web Player: the browser left; back on the server's player (paused at %.0f s)", pos)
+    bws = box_player_ws()
+    if bws is not None and PLAYERS.get(bws) == "box":
+        await box_player_join(bws)
+    await broadcast_all()
 
 
 def phone_sound(data):
@@ -1219,7 +1295,7 @@ async def phone_srv_set(on, position=None):
     bws = box_player_ws()
     position = live_position(phone) if position is None else position
     if on:
-        if box.want_play or box.playing:  # the Web Player gives its player up, paused, its queue stays
+        if (box.want_play or box.playing) and box_local() is None:  # the Web Player gives its player up, paused
             box.want_play = box.playing = False
             if bws is not None:
                 await send(bws, {"type": "control", "action": "pause"})
@@ -1322,12 +1398,14 @@ async def phone_away_route_off(addr):
         await phone_srv_set(False)
 
 
-def mtv_sink_state():
-    """The TV Player's view of the headphones: the sink and its output; route = its sound goes there. None: no sink."""
+def mtv_sink_state(kind="mtv"):
+    """The TV Player's (or LTVPlayer's) view of the headphones: the sink and its output; route = its sound goes there;
+    codecs = what the headphones offer (aptX HD / Adaptive; LTVPlayer's Settings switch them). None: no sink."""
     if SINKS.get("tv") is None:
         return None
     st = sink_state("tv")
-    return {"connected": True, "name": st["name"], "output": st["output"], "route": mtv_routed()}
+    return {"connected": True, "name": st["name"], "output": st["output"], "route": mtv_routed(kind),
+            "codecs": (st.get("audio") or {}).get("codecs") or []}
 
 
 async def sink_connect_headphones():
@@ -1361,7 +1439,8 @@ async def sink_connect_headphones():
 def box_extra(s):
     cur = s.current
     return {"sound": s.sound, "sound_presets": box_sound.choices(), "sound_curves": BOX_CURVES,
-            "sound_label": box_sound.label(s.sound, cur), "notice": s.notice}
+            "sound_label": box_sound.label(s.sound, cur), "notice": s.notice,
+            **({"local": local_state()} if s.kind == "box" else {})}
 
 
 async def box_send_sound(s):
@@ -1370,7 +1449,7 @@ async def box_send_sound(s):
         msg = box_sound.message(s.sound, s.current)
         for ws in s.players:
             await send(ws, msg)
-        sink = SINKS.get("tv") if s.kind == "mtv" and mtv_routed() else None
+        sink = SINKS.get("tv") if s.kind in TV_SCREENS and mtv_routed(s.kind) else None
         if sink is not None:   # the headphones' equalizer / gain / limiter: the sink applies them
             await send(sink, msg)
 
@@ -1387,6 +1466,8 @@ async def box_yield_to_tv():
     """The TV took the output: pause the box, or the iPhone's queue on the server's player (it does not resume by
     itself)."""
     box = server_session()
+    if box is SESSIONS["box"] and box_local() is not None:  # a browser plays it: not on the headphones
+        return
     if box.want_play or box.playing:
         box.want_play = box.playing = False
         await to_players(box, {"type": "control", "action": "pause"})
@@ -1412,6 +1493,9 @@ async def on_button(data):
     if c not in ("play", "pause", "next", "prev", "seek"):
         return
     s = owner_session(data.get("session"))
+    if s.kind == "box" and box_local() is not None:  # a browser plays the box queue: not the headphones' business
+        log.info("button: %s ignored (the Web Player plays in a browser)", c)
+        return
     msg: dict = {"cmd": c}
     extra = ""
     if c == "prev":
@@ -1540,16 +1624,17 @@ def clean_mtv_sink_msg(data):
 
 
 async def mtv_to_sink(s, data):
-    """The TV Player's route / lip sync / clock for the atv-audio sink: kept for a later bind, sent only while the TV
-    Player owns the sink. A route that changes the owner replays the whole state of the new owner into the sink."""
+    """The TV Player's (or LTVPlayer's) route / lip sync / clock for the atv-audio sink: kept for a later bind, sent only
+    while that player owns the sink. A route that changes the owner replays the whole state of the new owner into the
+    sink."""
     msg = clean_mtv_sink_msg(data)
     if msg is None:
         return
     before = sink_owner()
-    was = (SINK_RELAY.get("mtv", {}).get("route") or {}).get("sink")
-    SINK_RELAY.setdefault("mtv", {})[msg["type"]] = msg
+    was = (SINK_RELAY.get(s.kind, {}).get("route") or {}).get("sink")
+    SINK_RELAY.setdefault(s.kind, {})[msg["type"]] = msg
     if msg["type"] == "route" and bool(was) != msg["sink"]:
-        route_claim("mtv", msg["sink"])
+        route_claim(s.kind, msg["sink"])
     if msg["type"] == "route" and was is not None and was != msg["sink"]:
         await output_rule(s, msg["sink"])
     after = sink_owner()
@@ -1562,6 +1647,9 @@ async def mtv_to_sink(s, data):
     if msg["type"] == "route":
         await broadcast_state(SESSIONS["tv"])
         await broadcast_state(SESSIONS["phone"])
+        for k in TV_SCREENS:  # the other TV screen's route view may change too
+            if k != s.kind:
+                await broadcast_state(SESSIONS[k])
         await broadcast_state(s)  # the web remote's volume slider follows the route
         await broadcast_state(SESSIONS["box"])
 
@@ -1631,7 +1719,7 @@ async def sink_bind(owner):
     if "route" not in relay:
         await send(ws, {"type": "route", "sink": False})
     for kind in RELAY_TYPES:
-        if kind == "sound" and owner.kind == "mtv":  # the server makes the TV Player's sound message
+        if kind == "sound" and owner.kind in TV_SCREENS:  # the server makes the TV Player's / LTVPlayer's sound message
             await send(ws, box_sound.message(owner.sound, owner.current))
             continue
         last = SINK_RELAY.get("tv" if kind == "volume" else owner.kind, {}).get(kind)
@@ -1643,7 +1731,7 @@ async def sink_bind(owner):
 async def mtv_follow_sink():
     """The sink changed (connected, gone, its output ready / lost): the TV Player's and the iPhone's states carry it to
     their players (the iPhone's Settings show it; 0.30.1)."""
-    for kind in ("mtv", "phone"):
+    for kind in ("mtv", "ltv", "phone"):
         if SESSIONS[kind].players:
             await broadcast_state(SESSIONS[kind])
 
@@ -1769,6 +1857,8 @@ async def box_player_join(ws):
         return
     box = SESSIONS["box"]
     PLAYERS[ws] = "box"
+    if LOCAL_BOX["ws"] is not None:  # a browser plays the box queue: this player waits (parked), told nothing
+        return
     await send(ws, {"type": "state", "state": box.to_dict()})
     if box.current and await ensure_current_file(box):
         await send(ws, box_sound.message(box.sound, box.current))
@@ -2102,6 +2192,97 @@ def copy_candidates():
     return [it for it in LIB.values() if not it["hidden"] and wants_copy(it)]
 
 
+# ---------------------------------------------------------------- copies a browser can play (0.34.0)
+# A browser that plays the Web Player queue ("This browser") cannot decode WavPack or ALAC: /media/<id>?web=1 serves a
+# FLAC copy of those songs (built once, ~1 s per song; at most ATV_WEB_CACHE_MB, the oldest go first). Everything
+# else: the original file, as without ?web=1.
+WEB_DIR = CACHE / "web"
+WEB_CODECS = ("wv", "wavpack", "alac")
+WEB_CACHE_BYTES = max(64, int(os.environ.get("ATV_WEB_CACHE_MB") or 1024)) * 1024 * 1024
+WEB_LOCKS: dict[int, asyncio.Lock] = {}
+WEB_PREFETCHED: dict = {"ids": ()}
+
+
+def web_needs_copy(it):
+    return it is not None and it["kind"] == "audio" and str(it.get("codec") or "").lower() in WEB_CODECS
+
+
+def web_copy_path(item_id):
+    return WEB_DIR / f"{item_id}.flac"
+
+
+def web_copy_fresh(it):
+    try:
+        return web_copy_path(it["id"]).stat().st_mtime >= it["mtime"]
+    except OSError:
+        return False
+
+
+def make_web_copy(it, out):
+    """FLAC copy of a song's audio (tags and cover dropped: the page shows the server's)."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_name(f"{out.stem}.{os.getpid()}.{time.monotonic_ns()}.tmp.flac")
+    try:
+        res = subprocess.run(
+            scanner.LOW_PRIORITY + ["ffmpeg", "-v", "error", "-y", "-i", item_path(it), "-map", "0:a:0",
+                                    "-map_metadata", "-1", "-c:a", "flac", "-compression_level", "0", "-f", "flac", str(tmp)],
+            capture_output=True, timeout=900,
+        )
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+    if res.returncode != 0 or not tmp.exists() or tmp.stat().st_size == 0:
+        log.warning("browser copy of %s failed: %s", it["id"], res.stderr.decode("utf-8", "replace")[-200:])
+        tmp.unlink(missing_ok=True)
+        return False
+    tmp.replace(out)
+    return True
+
+
+def web_cache_trim(keep=()):
+    """Delete the oldest browser copies while the folder holds more than WEB_CACHE_BYTES (never the ones in keep)."""
+    try:
+        files = [(f.stat().st_mtime, f.stat().st_size, f) for f in WEB_DIR.glob("*.flac")]
+    except OSError:
+        return
+    total = sum(sz for _, sz, _ in files)
+    for _, sz, f in sorted(files):
+        if total <= WEB_CACHE_BYTES:
+            break
+        if f.name in keep:
+            continue
+        f.unlink(missing_ok=True)
+        total -= sz
+
+
+async def ensure_web_copy(it):
+    """The song's browser copy exists (built now if needed). False: it could not be made."""
+    if web_copy_fresh(it):
+        return True
+    async with WEB_LOCKS.setdefault(it["id"], asyncio.Lock()):
+        if web_copy_fresh(it):
+            return True
+        started = time.time()
+        async with FFMPEG_JOBS:
+            ok = await asyncio.get_running_loop().run_in_executor(None, make_web_copy, it, web_copy_path(it["id"]))
+        if ok:
+            log.info("browser copy %s in %.1f s ('%s')", it["id"], time.time() - started, it["title"])
+            web_cache_trim(keep={web_copy_path(i).name for i in WEB_PREFETCHED["ids"]} | {web_copy_path(it["id"]).name})
+        return ok
+
+
+def web_prefetch(ids):
+    """Browser copies for the box queue's current + next item while a browser plays it."""
+    ids = tuple(ids)
+    if ids == WEB_PREFETCHED["ids"]:
+        return
+    WEB_PREFETCHED["ids"] = ids
+    for i in ids:
+        it = LIB.get(i)
+        if web_needs_copy(it) and not web_copy_fresh(it) and file_exists(it):
+            asyncio.create_task(ensure_web_copy(it))
+
+
 def copies_status():
     videos = copy_candidates()
     copies = sum(1 for it in videos if it["id"] in AUDIO_COPIES)
@@ -2178,7 +2359,11 @@ async def copy_worker():
 
 def prefetch_copies(s):
     """While a sink is connected to the session (or the box player to its own): copies for the current item and
-    the next 3 (queue order)."""
+    the next 3 (queue order). A browser playing the box queue gets its FLAC copies instead (current + next)."""
+    if s.kind == "box" and box_local() is not None:
+        if s.index >= 0:
+            web_prefetch(s.queue[s.index:s.index + 2])
+        return
     if (sink_ws(s.kind) is None and not (s.kind == "box" and s.players)) or s.index < 0:
         return
     ahead = tuple(s.queue[s.index:s.index + PREFETCH])
@@ -2227,7 +2412,9 @@ async def start_current(s, position=0.0, autoplay=True, present=False, noted=Non
     if not await ensure_current_file(s):
         return
     if s.kind == "box" and autoplay:
-        if PHONE_SRV["on"]:
+        if box_local() is not None:  # a browser plays it: its own sound, nobody else's headphones
+            s.notice = None
+        elif PHONE_SRV["on"]:
             autoplay = False
             s.notice = {"text": IN_USE_NOTICE_PHONE, "at": time.time()}
         elif tv_owns_output():
@@ -2479,7 +2666,7 @@ async def handle_cmd(s, msg):
         if 0 <= idx < len(s.queue):
             s.index = idx
             await start_current(s, present=True)
-    elif cmd == "stop" and s.kind == "mtv":   # the picture goes away; the current item stays, Play starts it again
+    elif cmd == "stop" and s.kind in TV_SCREENS:   # the picture goes away; the current item stays, Play starts it again
         s.stopped = True
         s.position, s.position_at = 0.0, time.time()
         s.notice = None
@@ -2487,10 +2674,10 @@ async def handle_cmd(s, msg):
         await stop_playback(s)
     elif cmd in ("toggle", "play", "pause"):
         if cmd == "play" or (cmd == "toggle" and not s.playing):
-            if s.kind == "box" and PHONE_SRV["on"]:  # the server's player plays the iPhone's queue
+            if s.kind == "box" and PHONE_SRV["on"] and box_local() is None:  # the server's player plays the iPhone's queue
                 await box_notice(s, IN_USE_NOTICE_PHONE)
                 return
-            if s.kind == "box" and tv_owns_output():
+            if s.kind == "box" and tv_owns_output() and box_local() is None:
                 await box_notice(s, in_use_notice())
                 return
             if s.stopped and s.current is not None:  # after a Stop the player holds nothing: load it again, from 0:00
@@ -2537,7 +2724,7 @@ async def handle_cmd(s, msg):
     elif cmd == "repeat":
         pass  # always repeat all (0.30.0); apps older than that still send it
     elif cmd == "prefer_videos":
-        on = bool(msg.get("on", not s.prefer_videos)) and s.kind != "box"  # the Web Player cannot show videos
+        on = bool(msg.get("on", not s.prefer_videos))
         if on != s.prefer_videos:
             s.prefer_videos = on
             apply_prefer(s)
@@ -2605,24 +2792,35 @@ async def on_message(s, data, role, ws=None):
         await handle_cmd(s, data)
     elif kind == "ping" and ws is not None:
         await send(ws, pong(data))
-    elif kind == "volume" and role == "remote" and s.kind == "mtv":  # web remote: the TV Player's volume
+    elif kind == "volume" and role == "remote" and s.kind in TV_SCREENS:  # web remote: the TV Player's / LTVPlayer's volume
         vol = clean_volume(data)
         if vol is not None:
-            if mtv_routed():  # its sound is on the headphones: their own volume (the sink's output)
+            if mtv_routed(s.kind):  # its sound is on the headphones: their own volume (the sink's output)
                 await sink_volume(vol)
             else:
                 await to_players(s, {"type": "volume", **vol})
-    elif role == "player" and s.kind == "mtv" and kind in ("route", "lip_sync", "clock"):
+    elif role == "player" and s.kind in TV_SCREENS and kind in ("route", "lip_sync", "clock"):
         await mtv_to_sink(s, data)
-    elif role == "player" and s.kind == "mtv" and kind == "sink_volume":  # its volume keys / menu: the headphones' own volume
+    elif role == "player" and s.kind in TV_SCREENS and kind == "sink_volume":  # its volume keys / menu: the headphones' own volume
         vol = clean_volume(data)
-        if vol is not None and mtv_routed():  # only while its sound is on the headphones (else it is mpv's own volume)
+        if vol is not None and mtv_routed(s.kind):  # only while its sound is on the headphones (else it is its own volume)
             await sink_volume(vol)
-    elif role == "player" and s.kind == "mtv" and kind == "sink_connect":  # Headphones chosen on the TV, not ready yet
+    elif role == "player" and s.kind in TV_SCREENS and kind == "sink_connect":  # Headphones chosen on the TV, not ready yet
         await sink_connect_headphones()
-    elif role == "player" and kind == "output" and s.kind == "mtv":  # screen, sound device, volume as it is now
+    elif role == "player" and kind == "output" and s.kind in TV_SCREENS:  # screen, sound device, volume as it is now
         MTV_OUT[ws] = clean_mtv_output(data)
         await broadcast_state(s)
+    elif kind == "volume" and role == "remote" and s.kind == "box" and box_local() is not None:
+        vol = clean_volume(data)  # a browser plays the box queue: its own volume (not the headphones')
+        if vol is not None:
+            await send(box_local(), {"type": "volume", **vol})
+    elif role == "player" and kind == "output" and s.kind == "box" and ws is not None and ws is box_local():
+        vol = clean_volume(data)  # the browser's volume as it is now
+        if vol is not None and vol != LOCAL_BOX["out"]:
+            LOCAL_BOX["out"] = vol
+            await broadcast_state(s)
+    elif kind == "volume" and role == "player" and s.kind == "box" and box_local() is not None:
+        pass  # the parked server player / the browser never set the headphones' volume
     elif (kind == "volume" and role in ("player", "remote")  # TV quick panel, web remote; the iPhone only while its
           and (s.kind in ("tv", "box") or (s.kind == "phone" and (route_on("phone") or PHONE_SRV["on"])))):  # sound goes to the headphones
         vol = clean_volume(data)
@@ -2658,9 +2856,9 @@ async def on_message(s, data, role, ws=None):
         if kind == "route":
             route_claim(s.kind, bool(data.get("sink")))
             await sink_follow_owner(before)  # several on the headphones: a route can move the sink
-            for k in ("tv", "phone", "mtv", "box"):  # web remote: the volume slider follows the sound output
+            for k in ("tv", "phone", "mtv", "ltv", "box"):  # web remote: the volume slider follows the sound output
                 await broadcast_state(SESSIONS[k])
-    elif role == "player" and kind == "sink_codec" and s.kind == "tv":  # Apple TV Settings: aptX HD / aptX Adaptive
+    elif role == "player" and kind == "sink_codec" and s.kind in ("tv", "ltv"):  # Settings: aptX HD / aptX Adaptive
         await tv_sink_codec(s, data.get("codec"))
     elif role == "player" and kind == "status":
         if data.get("item") != s.current_id:
@@ -2696,10 +2894,13 @@ async def on_message(s, data, role, ws=None):
 
 @web.middleware
 async def api_no_store(request, handler):
-    """API answers change with every edit; without this the apps' URL cache may hand out an old playlist."""
+    """API answers change with every edit; without this the apps' URL cache may hand out an old playlist.
+    LTVPlayer's files (/static/ltv/) are revalidated on every load (ETag), so a copied update shows at the next start."""
     resp = await handler(request)
     if request.path.startswith("/api/") and "Cache-Control" not in resp.headers:
         resp.headers["Cache-Control"] = "no-store"
+    elif request.path.startswith("/static/ltv/") and "Cache-Control" not in resp.headers:
+        resp.headers["Cache-Control"] = "no-cache"
     return resp
 
 
@@ -2710,6 +2911,7 @@ async def ws_handler(request):
     await ws.prepare(request)
     sid = clean_sink_id(q.get("id") if role == "sink" else q.get("sink"))
     standby_box = False
+    local = role == "player" and q.get("kind") == "box" and q.get("local") == "1" and not q.get("sink")
     if role == "sink":
         kind = "tv"  # only the TV session has a sink
     elif role == "player":
@@ -2740,10 +2942,12 @@ async def ws_handler(request):
         await phone_away_route_off(addr)
     if role == "sink":
         await sink_connected(s, ws, sid)
-    else:
+    elif not local:  # the browser gets its state in box_local_join
         await send(ws, {"type": "state", "state": s.to_dict()})
-    if role == "player" and kind == "box" and not standby_box and PHONE_SRV["on"]:
-        await box_player_join(ws)  # the server's player is busy with the iPhone's queue
+    if local:
+        await box_local_join(ws)
+    elif role == "player" and kind == "box" and not standby_box and (PHONE_SRV["on"] or LOCAL_BOX["ws"] is not None):
+        await box_player_join(ws)  # the server's player is busy with the iPhone's queue / parked for a browser
     elif role == "player" and not standby_box and ws not in VIEWERS:
         if s.current and await ensure_current_file(s):
             if server_sound(s):
@@ -2772,8 +2976,9 @@ async def ws_handler(request):
                 continue
             if role == "player":  # the box player plays the iPhone's queue in PHONE_SRV mode: its reports go there
                 s = SESSIONS[PLAYERS.get(ws, kind)]
-            if role == "player" and s.kind == "box" and (ws not in PLAYERS or ABTEST["running"]):
-                # a standby program's box player, or any box player during a blind test (the test drives it)
+            if role == "player" and s.kind == "box" and (ws not in PLAYERS or ABTEST["running"] or box_parked(ws)):
+                # a standby program's box player, any box player during a blind test (the test drives it), or the
+                # server's box player while a browser plays the queue (parked)
                 if ABTEST["running"] and data.get("type") == "status":
                     abtest_status(ws, data)
                 elif data.get("type") == "log":
@@ -2797,6 +3002,8 @@ async def ws_handler(request):
             await broadcast_state(SESSIONS["box"])
             await mtv_follow_sink()
         elif role == "player":
+            if ws is LOCAL_BOX["ws"]:  # the browser that played the box queue: back to the server's player, paused
+                await box_local_leave(ws)
             s = SESSIONS[PLAYERS.get(ws, kind)]
             VIEWERS.discard(ws)
             bsid = BOX_SINK.pop(ws, None)
@@ -2815,8 +3022,8 @@ async def ws_handler(request):
                     # route_on(kind) is False: whether it HELD the headphones = the owner as if it were still there)
                     held = route_on(s.kind, assume=s.kind) and owner_kind(assume=s.kind) == s.kind
                     drop_claim(s.kind)
-                    if s.kind == "mtv":  # the server makes the TV Player's sound: nothing of it is kept
-                        SINK_RELAY.pop("mtv", None)
+                    if s.kind in TV_SCREENS:  # the server makes the TV Player's / LTVPlayer's sound: nothing of it is kept
+                        SINK_RELAY.pop(s.kind, None)
                     else:  # the Apple TV / iPhone plays its own sound again on its next connect
                         SINK_RELAY.setdefault(s.kind, {})["route"] = {"type": "route", "sink": False}
                     if held and sink_owner() is not s:  # another one waited for them (or the Apple TV's session)
@@ -3465,6 +3672,11 @@ async def media(request):
         raise web.HTTPNotFound()
     if request.query.get("audio") == "best":  # offline download (iPhone): audio only, best version of the group
         return await media_best(it)
+    if request.query.get("web") == "1" and web_needs_copy(it):  # a browser (This browser): WavPack / ALAC as FLAC
+        if await ensure_web_copy(it):
+            return web.FileResponse(web_copy_path(it["id"]), chunk_size=512 * 1024,
+                                    headers={"Content-Type": "audio/flac", "X-Web-Copy": "flac"})
+        raise web.HTTPServiceUnavailable(text="browser copy failed")
     if request.query.get("audio") == "main":  # the sink: only the track the TV plays
         variant = request.query.get("v")
         if it["kind"] == "video" and variant not in ("copy", "orig"):
@@ -3568,6 +3780,21 @@ def drop_old_art():
             f.unlink(missing_ok=True)
 
 
+ART_SIZES = (160, 320, 480, 640)  # ?s=<px>: the next size up of these (LTVPlayer's cards / posters / row thumbs)
+
+
+def make_art_size(full, out, px):
+    """A smaller copy (longest side px) of the full thumbnail: the TV decodes and uploads far less than an 800 px JPEG
+    for a 280 px card."""
+    from PIL import Image
+    with Image.open(full) as img:
+        img = img.convert("RGB")
+        img.thumbnail((px, px))
+        tmp = out.with_name(f"{out.stem}.{os.getpid()}.{time.monotonic_ns()}.tmp")
+        img.save(tmp, "JPEG", quality=85)
+    tmp.replace(out)
+
+
 async def art(request):
     it = LIB.get(int(request.match_info["id"]))
     if not it:
@@ -3575,6 +3802,11 @@ async def art(request):
     out = art_path(it["id"])
     none_marker = out.with_suffix(".none")
     fresh = lambda p: p.exists() and p.stat().st_mtime >= it["mtime"]  # noqa: E731
+    try:
+        want = int(request.query.get("s") or 0)
+    except ValueError:
+        want = 0
+    px = next((n for n in ART_SIZES if n >= want), None) if want > 0 else None  # above 640: the full one
     lock = ART_LOCKS.setdefault(it["id"], asyncio.Lock())
     async with lock:  # concurrent requests for the same item: generate once
         if fresh(none_marker):
@@ -3584,6 +3816,11 @@ async def art(request):
                 ok = await asyncio.get_running_loop().run_in_executor(None, make_art, it, out)
             if not ok:
                 raise web.HTTPNotFound()
+        if px is not None:
+            small = out.with_name(f"{it['id']}.{ART_TAG}.s{px}.jpg")
+            if not (small.exists() and small.stat().st_mtime >= out.stat().st_mtime):
+                await asyncio.get_running_loop().run_in_executor(None, make_art_size, out, small, px)
+            out = small
     # no-cache = clients keep a copy but revalidate it: a changed picture (cover embedded later, new file) shows at once,
     # an unchanged one costs a 304 (FileResponse answers If-None-Match / If-Modified-Since from the cached file).
     return web.FileResponse(out, headers={"Cache-Control": "no-cache"})
@@ -4271,7 +4508,7 @@ def backup_data():
                           for pl in sorted(PLAYLISTS.values(), key=lambda p: p["id"])],
             "loved": [[i, at] for i, at in loved], "plays": [[i, at] for i, at in plays],
             "mixes": backup_mixes(),
-            "box_sound": SESSIONS["box"].sound, "mtv_sound": SESSIONS["mtv"].sound}
+            "box_sound": SESSIONS["box"].sound, "mtv_sound": SESSIONS["mtv"].sound, "ltv_sound": SESSIONS["ltv"].sound}
 
 
 async def api_backup_get(request):
@@ -4370,9 +4607,9 @@ async def api_backup_restore(request):
 
 
 async def tv_sink_codec(s, codec):
-    """The Apple TV asks for the headphones' codec (aptx_hd / aptx_adaptive). The app pauses first and resumes once
-    state.sink shows the new codec (the switch cuts the sound for 2-4 s); refused (notice) when the Apple TV does not
-    hold the headphones or something plays through them."""
+    """The Apple TV (or LTVPlayer) asks for the headphones' codec (aptx_hd / aptx_adaptive). The app pauses first and
+    resumes once state.sink shows the new codec (the switch cuts the sound for 2-4 s); refused (notice) when that player
+    does not hold the headphones or something plays through them."""
     box = SESSIONS["box"]
     why = None
     if codec not in ("aptx_hd", "aptx_adaptive"):
@@ -4381,15 +4618,15 @@ async def tv_sink_codec(s, codec):
         why = "atv-audio is not connected"
     elif ABTEST["running"]:
         why = "a blind test is running"
-    elif sink_owner() is not s or not route_on("tv"):
+    elif sink_owner() is not s or not route_on(s.kind):
         why = f"the headphones are in use by the {KIND_NAMES[sink_owner().kind]}"
-    elif s.playing or box.playing or box.want_play or (mtv_routed() and SESSIONS["mtv"].playing):
+    elif s.playing or (box_local() is None and (box.playing or box.want_play)) or any(mtv_routed(k) and SESSIONS[k].playing for k in TV_SCREENS):
         why = "pause first"
     if why:
-        log.info("atv-audio: codec %s from the Apple TV refused: %s", codec, why)
+        log.info("atv-audio: codec %s from the %s refused: %s", codec, KIND_NAMES[s.kind], why)
         await to_players(s, {"type": "notice", "text": f"Codec not changed: {why}"})
         return
-    log.info("atv-audio: set_codec %s (Apple TV)", codec)
+    log.info("atv-audio: set_codec %s (%s)", codec, KIND_NAMES[s.kind])
     await send(SINKS["tv"], {"type": "audio_cmd", "op": "set_codec", "output": codec})
 
 
@@ -4416,7 +4653,7 @@ async def api_atv_audio(request):
         if body.get("output") not in ("aptx_hd", "aptx_adaptive"):
             raise web.HTTPBadRequest(text="codec must be aptx_hd or aptx_adaptive")
         box = SESSIONS["box"]
-        if tv_owns_output() or box.playing or box.want_play:   # the switch cuts the sound for a few seconds
+        if tv_owns_output() or (box_local() is None and (box.playing or box.want_play)):   # the switch cuts the sound
             raise web.HTTPConflict(text="Pause first: switching the codec cuts the sound for a few seconds")
     sink = SINKS.get("tv")
     if sink is None:
@@ -4461,17 +4698,21 @@ async def api_mtv_remote(request):
 
 
 async def api_mtv_sound(request):
-    """Web remote -> the TV Player: where its sound goes, `hdmi` or the atv-audio `headphones`. The player keeps the
-    choice, mutes mpv and routes the sound (route / clock messages); it answers through state.output.sound."""
+    """Web remote -> the TV Player (or LTVPlayer: {"session": "ltv"}): where its sound goes, `hdmi` (the TV's own) or
+    the atv-audio `headphones`. The player keeps the choice, mutes its own sound and routes it (route / clock
+    messages); it answers through state.output.sound."""
     need_admin(request)
     body = await _json_body(request)
     mode = body.get("output")
     if mode not in ("hdmi", "headphones"):
         raise web.HTTPBadRequest(text="output must be hdmi or headphones")
-    s = SESSIONS["mtv"]
+    kind = body.get("session", "mtv")
+    if kind not in TV_SCREENS:
+        raise web.HTTPBadRequest(text="session must be mtv or ltv")
+    s = SESSIONS[kind]
     if not s.players:
-        raise web.HTTPServiceUnavailable(text="the TV Player is not running")
-    log.info("tv player sound: %s (web remote)", mode)
+        raise web.HTTPServiceUnavailable(text=f"the {KIND_NAMES[kind]} is not running")
+    log.info("%s sound: %s (web remote)", KIND_NAMES[kind], mode)
     for ws in s.players:
         await send(ws, {"type": "sound_out", "mode": mode})
     return web.json_response({"ok": True})
@@ -4537,11 +4778,6 @@ async def on_startup(app):
         s.load()
     load_playlists()
     load_mixes()
-    box = SESSIONS["box"]  # the Web Player cannot show videos: songs a stored "prefer videos" swapped go back
-    if box.prefer_reset:
-        box.prefer_reset = False
-        apply_prefer(box)
-        box.save()
     load_history()
     load_listening()
     APP_REF["app"] = app
