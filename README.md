@@ -108,6 +108,19 @@ For trips without the home server, the iPhone app downloads lists for offline li
 - **Space:** Settings → Downloads shows the space used and free, each list with its size and state, Remove per
   list and Remove all. The files live in the app's own storage (not in the Files app, not in the iCloud backup).
 
+## LTVPlayer (LG webOS TV)
+
+A web app that plays the library on an LG webOS TV itself, with the look of the Apple TV app (Aurora, Noir and Vinyl).
+It has its own queue and is operated with the TV remote or from the web remote, which lists **LTVPlayer** while the app
+runs. Songs play as their music video when there is one (**Prefer videos**, on by default here).
+
+The media server hosts the app (`server/static/ltv/`), so it is updated with the server. On the TV only a small launcher
+is installed, built with `ltv/build-ipk.sh`.
+
+The sound comes from the TV, or from the headphones through atv-audio (below) while the TV shows the picture.
+
+Build, installation, keys, formats and tests: [ltv/README.md](ltv/README.md).
+
 ## Sound through atv-audio (optional)
 
 The Apple TV keeps showing the video; a small Linux machine plays the sound in sync. Why: the Apple TV

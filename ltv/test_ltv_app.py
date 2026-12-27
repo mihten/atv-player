@@ -20,7 +20,7 @@ videos (Play + 4-column poster grid, the page follows the focus), Folders (roots
 folder", files with start_id), Queue (opens centred on the playing entry, virtualised rows, jump + log line, the focus
 stays on track changes, keys only), Back from the player returns to the list with its focus, Back to Home.
 Screenshots of Home, lists and player go to outdir.
-Desktop Chromium cannot play HEVC / most MKV: codec questions belong to the TV probe, not here.
+Desktop Chromium cannot play HEVC / most MKV: codec questions need a check on the TV itself, not here.
 """
 import json
 import os
