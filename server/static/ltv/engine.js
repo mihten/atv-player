@@ -53,11 +53,17 @@ export class Engine {
     return Number.isFinite(d) && d > 0 ? d : (this.item?.duration || 0);
   }
 
+  /** Seconds the file's picture starts after its sound (item.vlead). The TV counts currentTime from the first picture
+   *  (measured 2026-12-27: 3.08 s in "Jar Of Hearts"), everybody else from the start of the file. Everything outside
+   *  this class is in file time: file time = currentTime + lead(). */
+  lead() { return (this.item && this.item.kind === "video" && this.item.vlead) || 0; }
+
   position() {
     if (this.released) return this.released.at;   // the element is empty: where it will open again
     if (!this.item || this.stopped) return 0;
     if (this.v.readyState < 1) return this.L ? this.L.startAt : 0;   // before metadata: where it will start
-    return this.v.currentTime;
+    const t = this.v.currentTime + this.lead(), d = this.duration();
+    return d ? Math.min(t, d) : t;
   }
 
   isPlaying() {
@@ -98,7 +104,7 @@ export class Engine {
       // a reconnect resync (the Apple TV rule): keep whatever plays now, tell the server
       this.item = it;
       const playing = !this.v.paused && !this.v.ended;
-      this.log(`load #${it.id} resync: kept, ${playing ? "playing" : "paused"} at ${r1(this.v.currentTime)}`);
+      this.log(`load #${it.id} resync: kept, ${playing ? "playing" : "paused"} at ${r1(this.position())}`);
       if (playing) this.sock.cmd("play");   // the server cleared its wish to play while the socket was down
       this.status();
       this.ui.item(it);
@@ -137,7 +143,7 @@ export class Engine {
       }, START_LIMIT);
     }
     this.log(`load #${it.id} '${it.title}' ${it.kind} ${it.codec || "-"}/${it.acodec || "-"} ` +
-             `${it.width || 0}x${it.height || 0} at ${r1(startAt)} autoplay=${!!m.autoplay} present=${!!m.present}`);
+             `${it.width || 0}x${it.height || 0}${it.vlead > 0.05 ? ` picture ${it.vlead} s late` : ""} at ${r1(startAt)} autoplay=${!!m.autoplay} present=${!!m.present}`);
     this.status();
     this.ui.item(it);
     if (m.present) this.ui.present();
@@ -278,10 +284,10 @@ export class Engine {
       return;
     }
     if (this.seek && this.seek.running === null) this.seekLine("superseded");
-    this.seek = { from: this.v.currentTime, target: t, why, at: now(), seeked: null, landed: null, running: null,
+    this.seek = { from: this.position(), target: t, why, at: now(), seeked: null, landed: null, running: null,
                   paused: this.v.paused };
     this.L.seeks += 1;
-    this.v.currentTime = t;
+    this.v.currentTime = Math.max(0, t - this.lead());
     this.onSeek?.();
   }
 
@@ -300,7 +306,7 @@ export class Engine {
       tracks += ` audio track ${ord} ${at && ord < at.length ? "already on" : "not listed"}`;
     }
     this.log(`meta #${it.id} ${this.L.meta}ms ${v.videoWidth}x${v.videoHeight} dur=${r1(v.duration)}/${r1(it.duration || 0)} ${tracks}`);
-    if (this.L.startAt > 0.5) this.seekTo(this.L.startAt, "start");
+    if (this.L.startAt - this.lead() > 0.5) this.seekTo(this.L.startAt, "start");
     if (this.wantPlay) this.tryPlay();
     this.status();
   }
@@ -325,7 +331,7 @@ export class Engine {
     const s = this.seek;
     if (!s || s.seeked !== null) { this.status(); return; }
     s.seeked = Math.round(now() - s.at);
-    s.landed = this.v.currentTime;
+    s.landed = this.position();
     if (Math.abs(s.landed - s.target) > MISSED) this.L.missed += 1;
     if (this.v.paused) this.seekLine("paused");
     this.status();
@@ -334,7 +340,7 @@ export class Engine {
   on_timeupdate() {
     const s = this.seek;
     if (s && s.seeked !== null && s.running === null && !this.v.seeking && !this.v.paused &&
-        this.v.currentTime > s.landed + 0.25) {
+        this.position() > s.landed + 0.25) {
       s.running = Math.round(now() - s.at);
       this.seekLine("running");
     }
@@ -399,7 +405,7 @@ export class Engine {
     const miss = s.landed !== null && Math.abs(s.landed - s.target) > MISSED ? ` MISSED by ${r1(s.landed - s.target)}` : "";
     this.log(`seek #${this.item.id} ${s.why} ${r1(s.from)} -> ${r1(s.target)}: seeked ${s.seeked === null ? "-" : s.seeked + "ms"} ` +
              `landed ${landed}${miss}, ${outcome}${outcome === "running" ? " after " + s.running + "ms" : ""} ` +
-             `t=${r1(v.currentTime)} rs=${v.readyState} buf=${ranges(v.buffered)} vt=${v.videoTracks ? v.videoTracks.length : "-"}`);
+             `t=${r1(this.position())} rs=${v.readyState} buf=${ranges(v.buffered)} vt=${v.videoTracks ? v.videoTracks.length : "-"}`);
   }
 
   finish(reason) {
@@ -407,7 +413,7 @@ export class Engine {
     if (!L || L.done || !this.item) return;
     L.done = true;
     if (this.seek && !this.seek.logged) this.seekLine("item over");
-    this.log(`end #${L.id} ${reason} at ${r1(this.v.currentTime)}/${r1(this.duration())}: meta ${L.meta ?? "-"}ms ` +
+    this.log(`end #${L.id} ${reason} at ${r1(this.position())}/${r1(this.duration())}: meta ${L.meta ?? "-"}ms ` +
              `playing ${L.first ?? "-"}ms frame ${L.frame ?? "-"}ms seeks ${L.seeks} missed ${L.missed} ` +
              `stalls ${L.stalls} waiting ${L.waiting}`);
   }

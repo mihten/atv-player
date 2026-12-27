@@ -14,12 +14,14 @@
 // The server clock comes from the socket's ping offset (ws.js serverNow).
 
 import { settings } from "./settings.js";
+import { MediaClock } from "./mediaclock.js";
 
 const READY_WAIT = 3000;        // ms to wait for the sink's ready before the picture starts without it
 const SEEK_SETTLE = 400;        // ms after a seek the clock says "stalled" (the element shows the target before it plays)
 const CONNECT_WINDOW = 60000;   // ms the app asks for the headphones after Headphones was chosen
 const CONNECT_RETRY = 30000;    // ms between two connect requests (BlueZ's own connect timeout)
 const CLOCK_EVERY = 250;
+const LOOK_EVERY = 20;          // ms between two looks at the element's position (mediaclock.js)
 
 const usableSink = (k) => !!(k && k.connected && k.output && k.output.ready);
 
@@ -41,11 +43,14 @@ export class SinkLink {
     this.seekUntil = 0;
     this.connectT0 = null;
     this.nextConnect = 0;
+    this.media = new MediaClock();
+    this.runAt = 0;            // when the element was last asked to run (start / seek), for the log
     engine.gate = () => this.waiting;
     engine.onLoad = (it, autoplay) => this.beginItem(it, autoplay);
     engine.onSeek = () => this.noteSeek();
     this.applyMute();
     setInterval(() => this.tick(), CLOCK_EVERY);
+    setInterval(() => this.look(), LOOK_EVERY);
   }
 
   get on() { return settings.get("headphones"); }
@@ -95,12 +100,35 @@ export class SinkLink {
                      version: this.ui.version });
   }
 
+  /** Follow the element's position while it should run; tell the sink at once when it runs steadily or stops. */
+  look() {
+    const e = this.e, v = this.v;
+    if (!this.on || !e.item || e.stopped || !e.wantPlay || v.paused || v.seeking) {
+      if (this.media.last !== null) this.media.reset();
+      return;
+    }
+    const was = this.media.steady;
+    this.media.look(performance.now(), v.currentTime);
+    if (this.media.steady === was) return;
+    if (!was && this.clockState() === "playing") {
+      this.log(`picture runs steadily ${Math.round(performance.now() - this.runAt)} ms after the start / seek at ` +
+               `${Math.round(this.clockPosition() * 10) / 10}, server clock +-${this.sock.clockError()} ms`);
+    }
+    this.clock();
+  }
+
+  clockPosition() {
+    const now = performance.now();
+    return this.clockState() === "playing" ? this.media.position(now) + this.e.lead() : this.e.position();
+  }
+
   clockState() {
     const e = this.e, v = this.v;
     if (!e.item || e.stopped) return null;
     if (v.ended) return "ended";
     if (!e.wantPlay) return "paused";
-    if (this.waiting || !e.started || v.paused || v.seeking || v.readyState < 3 || performance.now() < this.seekUntil) {
+    if (this.waiting || !e.started || v.paused || v.seeking || v.readyState < 3 || performance.now() < this.seekUntil ||
+        !this.media.steady || !this.sock.clockGood()) {
       return "stalled";
     }
     return "playing";
@@ -114,12 +142,14 @@ export class SinkLink {
     if (at === null || state === null) return;
     if (!force && state !== "playing" && state === this.sentState) return;
     this.sentState = state;
-    this.sock.send({ type: "clock", item: this.e.item.id, position: Math.round(Math.max(0, this.e.position()) * 1000) / 1000,
+    this.sock.send({ type: "clock", item: this.e.item.id, position: Math.round(Math.max(0, this.clockPosition()) * 1000) / 1000,
                      at: Math.round(at * 1000) / 1000, state });
   }
 
   noteSeek() {
-    this.seekUntil = performance.now() + SEEK_SETTLE;
+    this.runAt = performance.now();
+    this.seekUntil = this.runAt + SEEK_SETTLE;
+    this.media.reset();
     this.clock(true);
   }
 
@@ -194,6 +224,8 @@ export class SinkLink {
     this.waiting = false;
     this.sentState = "";
     this.seekUntil = 0;
+    this.runAt = performance.now();
+    this.media.reset();
     if (!this.on) return;
     this.applyMute();
     this.hadItem = this.readyItem === item.id;

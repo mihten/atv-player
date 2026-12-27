@@ -1,12 +1,16 @@
 // LTVPlayer: the socket to the server as the player of session "ltv" (plan 8.1, 9.5).
-// Reconnects with 1, 2, 4, 8, 10 s back-off; pings every 2 s for the first 8 pings after a connect, then every 15 s, and
+// Reconnects with 1, 2, 4, 8, 10 s back-off; pings 4 times a second for the first 16 pings after a connect, then every 5 s, and
 // reconnects when no pong came for 40 s. The pongs carry the server's monotonic clock: serverNow() = this page's clock
-// moved by the offset of the ping with the lowest round trip of the last 8 (as NTP does; port of mtv/sinklink.py), for
+// moved by the offset of the ping with the smallest possible error (as NTP does; port of mtv/sinklink.py), for
 // the headphones' clock messages. `log` lines written while the socket is down are kept (up to 60) and sent after the
 // reconnect; status reports are not kept (the next one replaces them).
 
 const BACKOFF = [1000, 2000, 4000, 8000, 10000];
-const PING_FAST = 2000, PING_SLOW = 15000, FAST_PINGS = 8;
+const PING_FAST = 250, PING_SLOW = 5000, FAST_PINGS = 16;
+const SAMPLES = 60;            // pongs kept (5 minutes)
+const DRIFT = 0.05;            // ms the two clocks may drift apart per second: an old sample counts as that much worse
+const GOOD = 40;               // ms: a server clock known this well is good enough to start the headphones
+const GOOD_WAIT = 4000;        // ms after which the best one so far must do
 const PONG_LIMIT = 40000;
 const LOG_KEEP = 60;
 
@@ -24,17 +28,36 @@ export class Socket {
     this.downSince = Date.now();
     this.timer = null;
     this.sentAt = new Map();   // ping n -> performance.now() when sent
-    this.samples = [];         // [round trip ms, server s - local s] of the last pings
+    this.samples = [];         // [round trip ms, server s - local s, when (ms)] of the last pings
     this.pings = 0;
     this.pingTimer = null;
   }
 
   /** The server's monotonic clock now (seconds), or null before the first pong of this connection. */
   serverNow() {
-    if (!this.samples.length) return null;
-    let best = this.samples[0];
-    for (const s of this.samples) if (s[0] < best[0]) best = s;
-    return performance.now() / 1000 + best[1];
+    const best = this.bestSample();
+    return best ? performance.now() / 1000 + best[1] : null;
+  }
+
+  /** The sample with the smallest possible error: half its round trip (the TV's Wi-Fi stalls for up to a second now and
+   *  then, and such a pong can be wrong by half of that) plus the drift since. */
+  bestSample() {
+    const now = performance.now();
+    let best = null, err = Infinity;
+    for (const s of this.samples) {
+      const e = s[0] / 2 + (now - s[2]) / 1000 * DRIFT;
+      if (e < err) { err = e; best = s; }
+    }
+    this.bestError = err;
+    return best;
+  }
+
+  /** How wrong serverNow() can be (ms). */
+  clockError() { return this.bestSample() ? Math.round(this.bestError) : null; }
+
+  clockGood() {
+    const e = this.clockError();
+    return e !== null && (e <= GOOD || performance.now() - this.openedAt > GOOD_WAIT);
   }
 
   /** The best round trip so far (ms), for the log. */
@@ -68,6 +91,7 @@ export class Socket {
       this.open = true;
       this.tries = 0;
       this.lastPong = Date.now();
+      this.openedAt = performance.now();
       this.samples = [];   // a restarted server has a new monotonic clock
       this.sentAt.clear();
       this.pings = 0;
@@ -136,8 +160,8 @@ export class Socket {
     this.sentAt.delete(m.n);
     if (t0 === undefined || typeof m.t !== "number") return;
     const now = performance.now();
-    this.samples.push([now - t0, m.t - (t0 + now) / 2000]);
-    if (this.samples.length > 8) this.samples.shift();
+    this.samples.push([now - t0, m.t - (t0 + now) / 2000, now]);
+    if (this.samples.length > SAMPLES) this.samples.shift();
   }
 
   send(m) {

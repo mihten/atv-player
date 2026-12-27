@@ -19,7 +19,7 @@ import { LyricsStore } from "./lyrics.js";
 import { settings } from "./settings.js";
 import { paletteFor, applyPalette, FALLBACK } from "./palette.js";
 
-export const LTV_VERSION = "0.8.2";
+export const LTV_VERSION = "0.8.3";
 
 const Q = new URLSearchParams(location.search);
 const DEBUG = Q.get("debug") === "1";
@@ -210,7 +210,7 @@ function step(name, key) {
   if (!engine.item) return;
   if (!sock.open) { notice("Not connected to the server", 3000); return; }
   sock.log(`key: ${name} (${key})`);   // 0.8.0: next / previous from the keys show in the journal
-  if (name === "prev") sock.cmd("prev", { position: Math.round(engine.position() * 100) / 100 });
+  if (name === "prev") sock.cmd("prev", { position: Math.round(Math.max(0, engine.position() - engine.lead()) * 100) / 100 });
   else sock.cmd("next");
 }
 

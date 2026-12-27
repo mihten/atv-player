@@ -136,6 +136,18 @@ class ControllerTest(unittest.TestCase):
         c.step(1.0, 10.05, 10.0)                                           # landed 50 ms behind
         self.assertAlmostEqual(c.lead, 0.05, places=3)
 
+    def test_start_lag_learned_once_per_start(self):
+        c = self.ready()
+        c.learn_start = True
+        c.step(0.0, 10.175, 10.0)                                          # first settled sample after a start
+        self.assertAlmostEqual(c.start_lag, 0.175, places=3)
+        c.step(0.1, 10.5, 10.1)                                            # later errors are not the start's
+        self.assertAlmostEqual(c.start_lag, 0.175, places=3)
+        c.reset(1.0)
+        c.learn_start = True
+        c.step(2.0, 13.0, 12.0)                                            # 1 s off = the TV's clock: not learned
+        self.assertAlmostEqual(c.start_lag, 0.175, places=3)
+
 
 def make_sink(lip=None, tracks=None, hold=300):
     clock = FakeClock()
@@ -223,6 +235,36 @@ class SinkTest(unittest.IsolatedAsyncioTestCase):
         self.assertAlmostEqual(sink.paused_lead, 0.2, places=3)
         await sink.handle({"type": "load", "item": {"id": 8, "kind": "audio"}, "position": 0})
         self.assertEqual(sink.mpv.sets("start")[-1], "0.200")     # the next load opens that much further
+
+    async def test_second_start_needs_no_jump(self):
+        sink, clock, _ = make_sink(lip=0)
+
+        class Late(FakeMpv):
+            """The sound runs 0.175 s after un-pausing (Bluetooth)."""
+            hold = 0.0
+
+            @property
+            def pos(self):
+                if self.props.get("pause"):
+                    return self.base
+                return self.base + max(0.0, self.clock.t - max(self.base_t, self.hold)) * self.props.get("speed", 1.0)
+
+            async def set_property(self, name, value):
+                start = name == "pause" and value is False and self.props["pause"]
+                await super().set_property(name, value)
+                if start:
+                    self.hold = self.clock.t + 0.175
+        sink.mpv = Late(clock)
+        jumps = []
+        for item in (7, 8):
+            await start_item(sink, clock, {"id": item, "kind": "audio"})
+            clock.t += 1.0
+            await play(sink, clock, item, 1.0)
+            t0, before = clock.t, len(sink.mpv.seeks())
+            await run_for(sink, clock, 5, t0, item, 1.0)
+            jumps.append(len(sink.mpv.seeks()) - before)
+            self.assertLess(abs(sink.mpv.pos - (1.0 + clock.t - t0)), 0.03)
+        self.assertEqual(jumps, [1, 0])                                    # the first start teaches the lag
 
     async def test_start_without_seek_when_aligned(self):
         sink, clock, _ = make_sink(lip=200)

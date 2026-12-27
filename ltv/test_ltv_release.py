@@ -160,7 +160,7 @@ try:
 
         page.goto(BASE + f"/static/ltv/index.html?from=test&release={REL_MS}")
         check(wait(lambda: state()["players"] == 1 and js("ltv.screen") == "home"), "the page joins as the ltv player, Home")
-        check(wait(lambda: any(re.match(r"ltv 0\.8\.2 ", l) for l in journal())), "start line: ltv 0.8.2")
+        check(wait(lambda: any(re.match(r"ltv 0\.8\.3 ", l) for l in journal())), "start line: ltv 0.8.3")
 
         # ---------------------------------------------------------------- leaving the app
         rc("play_ids", ids=[V], start_index=0)
