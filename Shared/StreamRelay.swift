@@ -19,6 +19,8 @@ final class StreamRelay: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private var session: URLSession!
     private var listener: NWListener?
     private var port: UInt16 = 0
+    /// Waiting for the next `.ready` (whenReady). Only touched on `queue`.
+    private var readyWaiters: [() -> Void] = []
     private var log: ((String) -> Void)?
     /// The item whose requests are served (nil = none: home network or nothing playing).
     private var focusID: Int?
@@ -102,7 +104,73 @@ final class StreamRelay: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         }
     }
 
+    /// The last load went through the relay.
+    var inUse: Bool { queue.sync { focusID != nil } }
+
+    /// Does the port still answer? iOS can take the socket of a suspended app without the listener reporting it,
+    /// and VLC then gets "connection refused" for every item. A loopback connect that is not ready within 1 s = a new
+    /// listener (new port; the next load uses it). Never restarts a working listener: VLC's next range request of the
+    /// playing item goes to the current port. `completion` runs on the relay queue.
+    func verify(_ why: String, completion: ((Bool) -> Void)? = nil) {
+        queue.async {
+            guard self.listener != nil, self.port != 0, let port = NWEndpoint.Port(rawValue: self.port) else {
+                self.startListener()
+                self.whenReady { completion?(false) }
+                return
+            }
+            let probe = NWConnection(host: .ipv4(.loopback), port: port, using: .tcp)
+            let state = ProbeState()
+            let finish: (Bool) -> Void = { [weak self] ok in
+                guard let self, !state.done else { return }
+                state.done = true
+                probe.cancel()
+                if !ok, self.port == port.rawValue {
+                    self.log?("relay: port \(port.rawValue) does not answer (\(why)), new listener")
+                    self.restartListener()
+                }
+                if ok { completion?(true) } else { self.whenReady { completion?(false) } }
+            }
+            probe.stateUpdateHandler = { probeState in
+                switch probeState {
+                case .ready: finish(true)
+                case .failed, .waiting: finish(false)
+                default: break
+                }
+            }
+            probe.start(queue: self.queue)
+            self.queue.asyncAfter(deadline: .now() + 1) { finish(false) }
+        }
+    }
+
+    private final class ProbeState: @unchecked Sendable {
+        var done = false
+    }
+
+    /// Runs `action` once the listener has a port, at the latest after 1 s (then a load goes direct, as before).
+    private func whenReady(_ action: @escaping () -> Void) {
+        if port != 0 {
+            action()
+            return
+        }
+        let state = ProbeState()
+        let run = {
+            guard !state.done else { return }
+            state.done = true
+            action()
+        }
+        readyWaiters.append(run)
+        queue.asyncAfter(deadline: .now() + 1, execute: run)
+    }
+
     // MARK: - Listener
+
+    private func restartListener() {
+        let old = listener
+        listener = nil
+        port = 0
+        old?.cancel()
+        startListener()
+    }
 
     private func startListener() {
         guard listener == nil else { return }
@@ -119,7 +187,10 @@ final class StreamRelay: NSObject, URLSessionDataDelegate, @unchecked Sendable {
             case .ready:
                 self.port = newListener.port?.rawValue ?? 0
                 self.log?("relay: ready on port \(self.port)")
-            case .failed(let error):
+                let waiters = self.readyWaiters
+                self.readyWaiters = []
+                waiters.forEach { $0() }
+            case .failed(let error), .waiting(let error):
                 self.log?("relay: listener failed (\(error)), restarting")
                 newListener.cancel()
                 if self.listener === newListener {
@@ -127,6 +198,12 @@ final class StreamRelay: NSObject, URLSessionDataDelegate, @unchecked Sendable {
                     self.port = 0
                 }
                 self.queue.asyncAfter(deadline: .now() + 1) { self.startListener() }
+            case .cancelled:
+                // Not by restartListener (that one is no longer `listener`): the next load or verify starts a new one.
+                if self.listener === newListener {
+                    self.listener = nil
+                    self.port = 0
+                }
             default:
                 break
             }
