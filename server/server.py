@@ -63,7 +63,7 @@ DB = DATA / "library.db"
 STATE_FILE = DATA / "state.json"
 STATIC = Path(__file__).resolve().parent / "static"
 PORT = int(os.environ.get("ATV_PORT", "8080"))
-VERSION = "0.34.2"
+VERSION = "0.34.3"
 ROOT_NAMES = SETTINGS.root_names()  # display name per root key (same in-place rule)
 STARTED = time.time()
 
@@ -2192,6 +2192,82 @@ def copy_candidates():
     return [it for it in LIB.values() if not it["hidden"] and wants_copy(it)]
 
 
+# CACHE/audio holds both kinds of copies (<id>.main.mka for the sink, <id>.mka for the remotes' "audio only") and is
+# kept under ATV_AUDIO_CACHE_MB (default 15 GB): copies of files that left the library go first, then the least recently
+# used (last read or written). Never what a session plays now or next, nor what the copy worker still has queued.
+AUDIO_CACHE_BYTES = max(256, int(os.environ.get("ATV_AUDIO_CACHE_MB") or 15360)) * 1024 * 1024
+
+
+def audio_in_use():
+    """Ids whose audio copies must stay: every session's current + next items, prefetched slices, the copy queue."""
+    ids = set(COPY_QUEUE)
+    for ahead in PREFETCHED.values():
+        ids.update(ahead)
+    for s in SESSIONS.values():
+        if 0 <= s.index < len(s.queue):
+            ids.update(s.queue[s.index:s.index + PREFETCH])
+    return ids
+
+
+def audio_cache_trim(keep=()):
+    """Delete audio copies of removed items, then the least recently used while CACHE/audio is over AUDIO_CACHE_BYTES.
+    keep: item ids never deleted. Returns the ids whose main copy was deleted."""
+    keep = set(keep)
+    files = []
+    for f in AUDIO_DIR.glob("*.mka"):
+        if f.name.endswith(".tmp.mka"):
+            continue
+        try:
+            item_id = int(f.name.split(".", 1)[0])
+            st = f.stat()
+        except (ValueError, OSError):
+            continue
+        files.append((max(st.st_atime, st.st_mtime), st.st_size, item_id, f))
+    total = sum(sz for _, sz, _, _ in files)
+    gone = []
+    if LIB:  # only once the library is loaded: an empty LIB would make every copy look orphaned
+        for entry in files:
+            _, sz, item_id, f = entry
+            if item_id not in LIB and item_id not in keep:
+                f.unlink(missing_ok=True)
+                total -= sz
+                gone.append(entry)
+    files = [e for e in files if e not in gone]
+    for entry in sorted(files):
+        if total <= AUDIO_CACHE_BYTES:
+            break
+        _, sz, item_id, f = entry
+        if item_id in keep:
+            continue
+        f.unlink(missing_ok=True)
+        total -= sz
+        gone.append(entry)
+    if gone:
+        log.info("audio cache: %d copies deleted (%.1f MB), %.1f MB left", len(gone),
+                 sum(sz for _, sz, _, _ in gone) / 1e6, total / 1e6)
+    return {item_id for _, _, item_id, f in gone if f.name.endswith(".main.mka")}
+
+
+async def audio_cache_check(extra=()):
+    """audio_cache_trim() keeping what is in use (+ extra); the badge set and the remotes follow deleted main copies."""
+    removed = audio_cache_trim(keep=audio_in_use() | set(extra))
+    if removed & AUDIO_COPIES:
+        AUDIO_COPIES.difference_update(removed)
+        await push_copies()
+
+
+def mark_used(path):
+    """Record that an audio copy was just served (its atime; mtime stays = the freshness check). Done here because the
+    cache disk may be mounted noatime. At most once an hour per file: a stream sends many Range requests."""
+    try:
+        st = path.stat()
+        now = time.time_ns()
+        if now - st.st_atime_ns > 3600 * 10**9:
+            os.utime(path, ns=(now, st.st_mtime_ns))  # nanoseconds: a float round trip would move mtime
+    except OSError:
+        pass
+
+
 # ---------------------------------------------------------------- copies a browser can play (0.34.0)
 # A browser that plays the Web Player queue ("This browser") cannot decode WavPack or ALAC: /media/<id>?web=1 serves a
 # FLAC copy of those songs (built once, ~1 s per song; at most ATV_WEB_CACHE_MB, the oldest go first). Everything
@@ -2353,6 +2429,7 @@ async def copy_worker():
                         COPY_FAILED[item_id] = it["mtime"]
         if it is not None and main_copy_fresh(it):
             AUDIO_COPIES.add(item_id)
+            await audio_cache_check(extra={item_id})
         job_step(item_id)
         await push_copies(force=not COPY_JOB["running"])
 
@@ -3656,7 +3733,9 @@ async def media_best(it):
                 log.info("main audio copy %s in %.1f s for a download ('%s')", src_id, time.time() - started,
                          src["title"])
         AUDIO_COPIES.add(src_id)
+        await audio_cache_check(extra={src_id})
         await push_copies()
+    mark_used(out)
     headers["Content-Type"] = "audio/x-matroska"
     return web.FileResponse(out, chunk_size=512 * 1024, headers=headers)
 
@@ -3691,6 +3770,7 @@ async def media(request):
         if it["kind"] == "video" and variant == "copy":
             if not main_copy_path(it["id"]).is_file():
                 raise web.HTTPNotFound()
+            mark_used(main_copy_path(it["id"]))
             return web.FileResponse(main_copy_path(it["id"]), chunk_size=512 * 1024,
                                     headers={"Content-Type": "audio/x-matroska", "X-Audio-Copy": "main"})
         ctype = mimetypes.guess_type(path)[0] or "application/octet-stream"
@@ -3703,7 +3783,10 @@ async def media(request):
                 if not fresh():
                     async with FFMPEG_JOBS:
                         await asyncio.get_running_loop().run_in_executor(None, make_audio_only, it, out)
+                    if fresh():
+                        await audio_cache_check(extra={it["id"]})
         if fresh():
+            mark_used(out)
             return web.FileResponse(out, chunk_size=512 * 1024, headers={"Content-Type": "audio/x-matroska"})
         # copy failed: fall through and serve the original file
     ctype = mimetypes.guess_type(path)[0] or "application/octet-stream"
@@ -3972,6 +4055,7 @@ async def run_scan(force=False, wait=False):
             for s in SESSIONS.values():
                 s.prune()
                 s.save()
+            await audio_cache_check()  # copies of removed files, and the size limit
         except Exception:
             log.exception("scan failed")
         finally:
@@ -4776,6 +4860,7 @@ async def on_startup(app):
     load_audio_copies()
     for s in SESSIONS.values():
         s.load()
+    await audio_cache_check()
     load_playlists()
     load_mixes()
     load_history()
